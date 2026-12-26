@@ -688,6 +688,86 @@ export function SettingsView(): ReactNode {
         )}
       </Card>
 
+      <Card title={t('settings.data')} hintIcon={t('settings.privacy')}>
+        <div className="data-locations">
+          {dataLocations.map((row) => (
+            <div className="data-locations__row" key={row.category}>
+              <div className="data-locations__id">
+                <strong>{t(`settings.data.${row.category}` as never)}</strong>
+                <code className="mono" title={row.used}>
+                  {row.used}
+                </code>
+              </div>
+              <div className="data-locations__actions">
+                {row.fallback ? (
+                  <span className="badge danger">{t('settings.dataFallback')}</span>
+                ) : row.configured !== null ? (
+                  <span className="badge">{t('settings.dataCustom')}</span>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={dataBusy}
+                  onClick={() => void changeDataDir(row.category)}
+                >
+                  {t('settings.dataChange')}
+                </button>
+                {row.configured !== null && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    disabled={dataBusy}
+                    onClick={() => void resetDataDir(row.category)}
+                  >
+                    {t('settings.dataReset')}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        {dataBusy && <p className="hint">{t('settings.dataBusy')}</p>}
+
+        <div className="row-actions" style={{ marginTop: 12 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              void (async () => {
+                try {
+                  await unwrap(window.securereel.logs.reveal())
+                } catch (error) {
+                  pushToast('error', error instanceof Error ? error.message : String(error))
+                }
+              })()
+            }}
+          >
+            {t('settings.openLogs')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={diagBusy}
+            onClick={() => {
+              void (async () => {
+                setDiagBusy(true)
+                try {
+                  const saved = await unwrap(window.securereel.logs.exportDiagnostics())
+                  if (saved === null) return
+                  pushToast('success', t('settings.diagExported'))
+                } catch (error) {
+                  pushToast('error', error instanceof Error ? error.message : String(error))
+                } finally {
+                  setDiagBusy(false)
+                }
+              })()
+            }}
+          >
+            {t('settings.exportDiagnostics')}
+          </button>
+        </div>
+      </Card>
+
       <BlockGrid>
         <Card title={t('settings.tools')}>
           <Field label={t('settings.ffmpegDir')} hint={t('settings.ffmpegHint')}>
@@ -731,85 +811,6 @@ export function SettingsView(): ReactNode {
           </Field>
         </Card>
 
-        <Card title={t('settings.data')} hintIcon={t('settings.privacy')}>
-          <div className="data-locations">
-            {dataLocations.map((row) => (
-              <div className="data-locations__row" key={row.category}>
-                <div className="data-locations__id">
-                  <strong>{t(`settings.data.${row.category}` as never)}</strong>
-                  <code className="mono" title={row.used}>
-                    {row.used}
-                  </code>
-                </div>
-                <div className="data-locations__actions">
-                  {row.fallback ? (
-                    <span className="badge danger">{t('settings.dataFallback')}</span>
-                  ) : row.configured !== null ? (
-                    <span className="badge">{t('settings.dataCustom')}</span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={dataBusy}
-                    onClick={() => void changeDataDir(row.category)}
-                  >
-                    {t('settings.dataChange')}
-                  </button>
-                  {row.configured !== null && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      disabled={dataBusy}
-                      onClick={() => void resetDataDir(row.category)}
-                    >
-                      {t('settings.dataReset')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-          {dataBusy && <p className="hint">{t('settings.dataBusy')}</p>}
-
-          <div className="row-actions" style={{ marginTop: 12 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    await unwrap(window.securereel.logs.reveal())
-                  } catch (error) {
-                    pushToast('error', error instanceof Error ? error.message : String(error))
-                  }
-                })()
-              }}
-            >
-              {t('settings.openLogs')}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={diagBusy}
-              onClick={() => {
-                void (async () => {
-                  setDiagBusy(true)
-                  try {
-                    const saved = await unwrap(window.securereel.logs.exportDiagnostics())
-                    if (saved === null) return
-                    pushToast('success', t('settings.diagExported'))
-                  } catch (error) {
-                    pushToast('error', error instanceof Error ? error.message : String(error))
-                  } finally {
-                    setDiagBusy(false)
-                  }
-                })()
-              }}
-            >
-              {t('settings.exportDiagnostics')}
-            </button>
-          </div>
-        </Card>
         <Card title={t('update.about')}>
           <Field label={t('update.current')}>
             <span className="mono">v{appInfo?.version ?? '—'}</span>

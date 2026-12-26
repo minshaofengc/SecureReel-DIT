@@ -292,7 +292,9 @@ export const kvGetSchema = z.object({
     .string()
     .min(1)
     .max(64)
-    .regex(/^[a-zA-Z0-9._-]+$/)
+    // 只允许界面自己的 ui.* 键：绝不能通过 IPC 读写 app（设置整包）、
+    // sync.at.*、usage.installId、update.* 等内部状态。
+    .regex(/^ui\.[a-zA-Z0-9_-]{1,60}$/)
 })
 
 export const kvSetSchema = z.object({
@@ -300,7 +302,7 @@ export const kvSetSchema = z.object({
     .string()
     .min(1)
     .max(64)
-    .regex(/^[a-zA-Z0-9._-]+$/),
+    .regex(/^ui\.[a-zA-Z0-9_-]{1,60}$/),
   value: z.string().max(200)
 })
 

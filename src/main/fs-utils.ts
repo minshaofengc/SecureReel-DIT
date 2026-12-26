@@ -256,6 +256,9 @@ const SYSTEM_DIR_NAMES = new Set([
 ])
 
 function isSkippable(name: string, isDirectory: boolean): boolean {
+  // macOS 在 exFAT / FAT 卷上会为每个文件生成 AppleDouble 伴随文件（._*）。
+  // 它们不是素材：不跳过就会把它们当视频拷贝、哈希并写进报告。
+  if (name.startsWith('._')) return true
   const lower = name.toLowerCase()
   if (isDirectory) return SYSTEM_DIR_NAMES.has(lower)
   return SYSTEM_FILE_NAMES.has(lower)
@@ -302,7 +305,10 @@ export async function walkFiles(root: string, options: WalkOptions = {}): Promis
       const relPath = toPosix(relative(base, absPath))
 
       if (entry.isSymbolicLink()) {
-        // 不跟随链接：DIT 现场常见软链指回源盘，跟进去会造成重复拷贝
+        // 不跟随链接：DIT 现场常见软链指回源盘，跟进去会造成重复拷贝。
+        // 但**不能静默跳过** —— 用户以为在备份整个文件夹，漏掉的文件没人知道。
+        if (skipSystemFiles && isSkippable(entry.name, false)) continue
+        warnings.push(`${relPath}：是符号链接，未跟随，也不会被拷贝`)
         continue
       }
 

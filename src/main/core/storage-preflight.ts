@@ -164,12 +164,24 @@ async function macTopology(path: string): Promise<Partial<StorageIdentity>> {
       : Array.isArray(containerInfo.APFSPhysicalStores)
         ? containerInfo.APFSPhysicalStores
         : []
-  let physical = unique(
+  const candidateDisks = unique(
     stores.flatMap((store) => {
       const id = text(asDict(store).APFSPhysicalStore)?.match(/^(disk\d+)(?:s\d+)+$/)?.[1]
-      return id ? [`mac:physical:${id}`] : []
+      return id ? [id] : []
     })
   )
+  // APFSPhysicalStores 里的 diskNsM 也可能是挂载的磁盘映像 / 合成磁盘。
+  // 必须查整盘信息确认它是真正的物理盘，不能只看成员关系就当成独立备份目标。
+  const verifiedDisks: string[] = []
+  for (const disk of candidateDisks) {
+    const whole = await macInfo(disk)
+    // 只拒绝明确的虚拟盘/系统映像。真机上整盘信息里的 VirtualOrPhysical
+    // 可能是 "Unknown"（例如内置 Apple SSD），不能要求必须是 "Physical"。
+    if (whole.SystemImage !== true && text(whole.VirtualOrPhysical) !== 'Virtual') {
+      verifiedDisks.push(`mac:physical:${disk}`)
+    }
+  }
+  let physical = verifiedDisks
   if (
     physical.length === 0 &&
     !isApfs &&

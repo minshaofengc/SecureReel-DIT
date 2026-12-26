@@ -27,7 +27,7 @@ function likelyWorkspaceMount(path: string, label: string): boolean {
 }
 
 export function HomeView(): ReactNode {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const { jobs, progress, recovered, parents } = useAppState()
   const { navigate, focusJob } = useNav()
   const [volumes, setVolumes] = useState<SourceDrive[] | null>(null)
@@ -144,7 +144,9 @@ export function HomeView(): ReactNode {
                   <strong>{live !== undefined ? String(Math.round(live.overallPercent)) + '%' : '—'}</strong>
                   <span>{t('ops.processingNotVerified')}</span>
                 </div>
-                {live !== undefined && <Progress value={live.overallPercent} />}
+                {live !== undefined && (
+                  <Progress value={live.overallPercent} active={lead.state === 'running'} />
+                )}
                 <div className="ops__telemetry">
                   <span title={t('safety.allTargetsCount')}>{t('common.files')} <b>{lead.filesDone} / {lead.totalFiles}</b></span>
                   {live !== undefined && <span>{t('p0.currentPhase')}: <b>{t(`queue.phase.${live.phase}` as never)}</b></span>}
@@ -152,7 +154,7 @@ export function HomeView(): ReactNode {
                     <span>{t('queue.speed')} <b>{humanRate(live.bytesPerSecond)}</b></span>
                   )}
                   {live?.etaSeconds != null && (
-                    <span>{t('queue.eta')} <b>{humanDuration(live.etaSeconds)}</b></span>
+                    <span>{t('queue.eta')} <b>{humanDuration(live.etaSeconds, language)}</b></span>
                   )}
                 </div>
                 {live !== undefined && live.targets.length > 0 && (

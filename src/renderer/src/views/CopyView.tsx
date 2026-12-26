@@ -316,30 +316,40 @@ export function CopyView(): ReactNode {
    */
   const applyParentDetails = useCallback(
     (parentDetails: ProjectDetails | null) => {
-      if (draft === null) return
-      setProjectDraft({
-        ...draft,
-        ...(parentDetails === null ? emptyProjectDraft() : parentDetails),
-        shootDay: freshShootDay(),
-        // 卡号与本次备注不受母项目影响
-        cardLabel: draft.cardLabel,
-        copyNotes: draft.copyNotes
+      // 用函数式更新：回填是异步的，期间用户新改的字段不能被旧闭包覆盖。
+      setProjectDraft((current) => {
+        if (current === null) return current
+        return {
+          ...current,
+          ...(parentDetails === null ? emptyProjectDraft() : parentDetails),
+          shootDay: freshShootDay(),
+          // 卡号与本次备注不受母项目影响
+          cardLabel: current.cardLabel,
+          copyNotes: current.copyNotes
+        }
       })
     },
-    [draft, setProjectDraft]
+    [setProjectDraft]
   )
+
+  const parentRecallRef = useRef(0)
 
   const pickParent = useCallback(
     async (value: string) => {
       const next = value === '' ? null : value
+      const token = ++parentRecallRef.current
       setParentId(next)
       if (next === null) {
         applyParentDetails(null)
         return
       }
       try {
-        applyParentDetails(await unwrap(window.securereel.parents.recall(next)))
+        const recalled = await unwrap(window.securereel.parents.recall(next))
+        // 快速连选两个母项目时，只允许最后一次请求生效
+        if (parentRecallRef.current !== token) return
+        applyParentDetails(recalled)
       } catch (error) {
+        if (parentRecallRef.current !== token) return
         // 回捞失败退回档案本身：取不到历史不该挡住选母项目这件正事
         const fallback = parents.find((project) => project.id === next)
         applyParentDetails(

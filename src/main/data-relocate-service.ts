@@ -13,7 +13,7 @@
  *
  * 任何一步抛错，前面的步骤都已经保持旧状态可继续使用；配置没写，重启后仍是旧路径。
  */
-import { cp, mkdir, readdir, stat } from 'node:fs/promises'
+import { cp, mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { buildAppPaths, type AppPaths } from './paths'
 import type { Logger } from './logger'
@@ -31,9 +31,6 @@ import {
   type DataCategory,
   type DataLocations
 } from './core/data-locations'
-
-/** SQLite 的 WAL 与共享内存必须跟主文件一起搬。 */
-const DB_SIDECARS = ['-wal', '-shm']
 
 export interface RelocateDeps {
   paths: AppPaths
@@ -97,22 +94,19 @@ async function copyContents(from: string, to: string): Promise<RelocateOutcome> 
   return { copied, skipped }
 }
 
-async function copyDatabase(fromDir: string, toDir: string): Promise<RelocateOutcome> {
+/**
+ * 用 SQLite 的一致性快照把当前库写到新目录。
+ *
+ * 以前逐字节复制 .sqlite / -wal / -shm：库还开着、统计心跳每 60 秒还在写，
+ * 三个文件分几次复制出来的不是同一时刻的状态，可能丢刚写入的记录；
+ * VACUUM INTO 由 SQLite 自己生成一份事务一致的单个数据库文件。
+ */
+async function snapshotDatabase(deps: RelocateDeps, toDir: string): Promise<RelocateOutcome> {
   await mkdir(toDir, { recursive: true })
-  let copied = 0
-  let skipped = 0
-  for (const name of [DB_FILE_NAME, ...DB_SIDECARS.map((suffix) => `${DB_FILE_NAME}${suffix}`)]) {
-    const source = join(fromDir, name)
-    if (!(await exists(source))) continue
-    const target = join(toDir, name)
-    if (await exists(target)) {
-      skipped++
-      continue
-    }
-    await cp(source, target, { force: false, errorOnExist: false })
-    copied++
-  }
-  return { copied, skipped }
+  const target = join(toDir, DB_FILE_NAME)
+  if (await exists(target)) return { copied: 0, skipped: 1 }
+  deps.store.vacuumInto(target)
+  return { copied: 1, skipped: 0 }
 }
 
 export async function relocateCategory(
@@ -139,12 +133,18 @@ export async function relocateCategory(
   }
 
   const outcome =
-    category === 'db' ? await copyDatabase(from, target) : await copyContents(from, target)
+    category === 'db' ? await snapshotDatabase(deps, target) : await copyContents(from, target)
 
   if (category === 'db') {
-    // 先开新库、成功后才关旧库；打不开会抛错，旧库仍然可用
-    await deps.store.rebind(join(target, DB_FILE_NAME))
-    deps.paths.dbFile = join(target, DB_FILE_NAME)
+    // 先开新库、成功后才关旧库；快照由 SQLite 生成且通过打开校验才切换
+    const newDb = join(target, DB_FILE_NAME)
+    try {
+      await deps.store.rebind(newDb)
+    } catch (error) {
+      await rm(newDb, { force: true }).catch(() => undefined)
+      throw error
+    }
+    deps.paths.dbFile = newDb
   } else if (category === 'logs') {
     await deps.logger.rebind(target)
     deps.paths.logsDir = target
@@ -179,8 +179,17 @@ export async function resetCategory(
   const dir = defaultDirFor(category, defaults)
 
   if (category === 'db') {
-    await deps.store.rebind(join(dir, DB_FILE_NAME))
-    deps.paths.dbFile = join(dir, DB_FILE_NAME)
+    await mkdir(dir, { recursive: true })
+    const defaultDb = join(dir, DB_FILE_NAME)
+    // 默认位置还没有库时先做一份当前库的快照，避免「恢复默认」看起来像历史全没了。
+    if (!(await exists(defaultDb))) deps.store.vacuumInto(defaultDb)
+    try {
+      await deps.store.rebind(defaultDb)
+    } catch (error) {
+      await rm(defaultDb, { force: true }).catch(() => undefined)
+      throw error
+    }
+    deps.paths.dbFile = defaultDb
   } else if (category === 'logs') {
     await deps.logger.rebind(dir)
     deps.paths.logsDir = dir

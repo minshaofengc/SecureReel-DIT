@@ -14,8 +14,9 @@
  *   4. **首帧来源如实标注**。"解码出来的"和"读的文件内嵌预览"是两回事，
  *      报告里必须让人分得清 —— 预览图分辨率通常低于实际记录分辨率。
  */
+import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { copyFile, open, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import type {
   FrameRestoreInfo,
   FrameRestoreMode,
@@ -269,6 +270,22 @@ function normalizeTimecode(raw: string | undefined): string | null {
 
 function safeStem(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, '_')
+}
+
+/**
+ * 首帧/静帧文件名主干。
+ *
+ * 只用 basename + safeStem 会撞名：不同目录下同名文件、或全中文文件名
+ * 都会被归并成同一个名字，并发探测互相覆盖，报告里张冠李戴。
+ * 因此拼上源相对路径的短哈希，保证每个素材稳定且唯一。
+ */
+function frameStem(absPath: string, key?: string): string {
+  const base = safeStem(basename(absPath))
+  const digest = createHash('sha256')
+    .update(key ?? absPath)
+    .digest('hex')
+    .slice(0, 10)
+  return `${base}-${digest}`
 }
 
 /** 列出目录里的 `.jpg` 文件（排序后），读不到就返回空数组。 */
@@ -531,6 +548,7 @@ export class FfprobeRunner implements MediaProbeRunner {
     // ---- 3. 取首帧 ----
     const videoLike = isVideoLike(absPath)
     const wantsFrame = options.extractFrames && videoLike
+    const frameKey = options.relPath ?? absPath
 
     /*
      * 颜色还原只对**真正解码出来的**画面生效。在这里算一次，
@@ -556,7 +574,8 @@ export class FfprobeRunner implements MediaProbeRunner {
         decodable,
         restoreLut,
         restoreInfo,
-        options.signal
+        options.signal,
+        frameKey
       )
       if (frame !== null) {
         probe.firstFrame = frame.fileName
@@ -574,7 +593,13 @@ export class FfprobeRunner implements MediaProbeRunner {
 
     // ---- 4. 尾帧只在能真解码时才提 ----
     if (wantsFrame && decodable && this.ffmpegPath !== null) {
-      probe.lastFrame = await this.extractFrameWithFfmpeg(absPath, 'last', restoreLut)
+      probe.lastFrame = await this.extractFrameWithFfmpeg(
+        absPath,
+        'last',
+        restoreLut,
+        options.signal,
+        frameKey
+      )
     }
 
     /*
@@ -597,7 +622,8 @@ export class FfprobeRunner implements MediaProbeRunner {
         this.stillFrameOutputDir,
         this.stillFrameCount,
         restoreLut,
-        options.signal
+        options.signal,
+        frameKey
       )
     }
 
@@ -622,7 +648,7 @@ export class FfprobeRunner implements MediaProbeRunner {
     const result = await runCommand(
       this.ffprobePath as string,
       ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '--', absPath],
-      { timeoutMs: 20_000 }
+      { timeoutMs: 20_000, ...(signal === undefined ? {} : { signal }) }
     )
 
     if (result.spawnError !== null || result.timedOut || result.code !== 0) return null
@@ -664,7 +690,8 @@ export class FfprobeRunner implements MediaProbeRunner {
     decodable: boolean,
     lutPath: string | null,
     restoreInfo: FrameRestoreInfo | null,
-    signal?: AbortSignal
+    signal: AbortSignal | undefined,
+    frameKey: string
   ): Promise<{
     fileName: string
     source: FrameSource
@@ -675,7 +702,7 @@ export class FfprobeRunner implements MediaProbeRunner {
     const canDecode = decodable && this.ffmpegPath !== null
 
     if (canDecode) {
-      const decoded = await this.extractFrameWithFfmpeg(absPath, 'first', lutPath)
+      const decoded = await this.extractFrameWithFfmpeg(absPath, 'first', lutPath, signal, frameKey)
       if (decoded !== null) {
         return {
           fileName: decoded,
@@ -703,7 +730,7 @@ export class FfprobeRunner implements MediaProbeRunner {
 
     try {
       await ensureDir(this.frameOutputDir)
-      const fileName = `${safeStem(basename(absPath))}-first.jpg`
+      const fileName = `${frameStem(absPath, frameKey)}-first.jpg`
       await writeFile(join(this.frameOutputDir, fileName), preview.jpeg)
       /*
        * 内嵌预览**不做还原**，`restore` 一律为 null。
@@ -775,9 +802,12 @@ export class FfprobeRunner implements MediaProbeRunner {
   private async extractFrameWithFfmpeg(
     absPath: string,
     which: 'first' | 'last',
-    lutPath: string | null = null
+    lutPath: string | null = null,
+    signal?: AbortSignal,
+    frameKey?: string
   ): Promise<string | null> {
     if (this.ffmpegPath === null || this.frameOutputDir === null) return null
+    if (signal?.aborted === true) return null
 
     try {
       await ensureDir(this.frameOutputDir)
@@ -785,7 +815,7 @@ export class FfprobeRunner implements MediaProbeRunner {
       return null
     }
 
-    const fileName = `${safeStem(basename(absPath))}-${which}.jpg`
+    const fileName = `${frameStem(absPath, frameKey)}-${which}.jpg`
     const output = join(this.frameOutputDir, fileName)
     const seek = which === 'first' ? [] : ['-sseof', '-1']
 
@@ -805,7 +835,7 @@ export class FfprobeRunner implements MediaProbeRunner {
         '4',
         output
       ],
-      { timeoutMs: 60_000 }
+      { timeoutMs: 60_000, ...(signal === undefined ? {} : { signal }) }
     )
 
     if (result.spawnError !== null || result.timedOut || result.code !== 0) return null
@@ -849,7 +879,8 @@ export class FfprobeRunner implements MediaProbeRunner {
     outputDir: string,
     count: number,
     lutPath: string | null = null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    frameKey?: string
   ): Promise<string[]> {
     if (this.ffmpegPath === null || count <= 0) return []
     if (signal?.aborted === true) return []
@@ -861,72 +892,77 @@ export class FfprobeRunner implements MediaProbeRunner {
     const duration = await this.probeDurationSeconds(absPath, signal)
     const sampleFps = duration !== null && duration > 0 ? candidateCount / duration : null
 
-    const tmpDir = join(outputDir, '.stills-tmp')
+    // 每个探测用自己唯一的临时目录：fix 的 .stills-tmp 会被并发探测共用，
+    // 互相读到别人的帧、甚至互相删掉正在写的文件。
+    let tmpDir = ''
     try {
-      await ensureDir(tmpDir)
+      await ensureDir(outputDir)
+      tmpDir = await mkdtemp(join(outputDir, '.stills-tmp-'))
     } catch {
       return []
     }
 
-    // 1) 抽出候选帧（小尺寸即可，打分只需相对清晰度）
-    const candidatePattern = join(tmpDir, 'cand-%02d.jpg')
-    const baseFilter =
-      sampleFps !== null
-        ? `fps=${sampleFps.toFixed(6)},scale=480:-2`
-        : `select='not(mod(n\\,${Math.max(1, Math.round(30 / candidateCount))}))',scale=480:-2`
-    // 静帧与首帧用同一个 LUT，否则一条素材里两种图颜色会不一样
-    const selectFilter = lutPath === null ? baseFilter : `${baseFilter},${lutFilter(lutPath)}`
+    try {
+      // 1) 抽出候选帧（小尺寸即可，打分只需相对清晰度）
+      const candidatePattern = join(tmpDir, 'cand-%02d.jpg')
+      const baseFilter =
+        sampleFps !== null
+          ? `fps=${sampleFps.toFixed(6)},scale=480:-2`
+          : `select='not(mod(n\\,${Math.max(1, Math.round(30 / candidateCount))}))',scale=480:-2`
+      // 静帧与首帧用同一个 LUT，否则一条素材里两种图颜色会不一样
+      const selectFilter = lutPath === null ? baseFilter : `${baseFilter},${lutFilter(lutPath)}`
 
-    const extract = await runCommand(
-      this.ffmpegPath,
-      [
-        '-nostdin',
-        '-y',
-        '-i',
-        absPath,
-        '-frames:v',
-        String(candidateCount),
-        '-vf',
-        selectFilter,
-        '-q:v',
-        '3',
-        candidatePattern
-      ],
-      { timeoutMs: 120_000, ...(signal === undefined ? {} : { signal }) }
-    )
-    if (extract.spawnError !== null || extract.timedOut || extract.code !== 0) return []
+      const extract = await runCommand(
+        this.ffmpegPath,
+        [
+          '-nostdin',
+          '-y',
+          '-i',
+          absPath,
+          '-frames:v',
+          String(candidateCount),
+          '-vf',
+          selectFilter,
+          '-q:v',
+          '3',
+          candidatePattern
+        ],
+        { timeoutMs: 120_000, ...(signal === undefined ? {} : { signal }) }
+      )
+      if (extract.spawnError !== null || extract.timedOut || extract.code !== 0) return []
 
-    const candidates = await listJpegs(tmpDir)
-    if (candidates.length === 0) return []
+      const candidates = await listJpegs(tmpDir)
+      if (candidates.length === 0) return []
 
-    // 2) 逐个算模糊度（越小越清晰）
-    const scored: { file: string; blur: number }[] = []
-    for (const file of candidates) {
-      const blur = await this.measureBlur(join(tmpDir, file), signal)
-      scored.push({ file, blur })
-    }
-
-    // 3) 取最清晰的前 N 张，复制到最终的 frames/ 目录并改成稳定的文件名
-    scored.sort((a, b) => a.blur - b.blur)
-    const picked = scored.slice(0, count)
-
-    const stem = safeStem(basename(absPath))
-    const result: string[] = []
-    for (let i = 0; i < picked.length; i++) {
-      const entry = picked[i] as { file: string; blur: number }
-      const destName = `${stem}-still${i + 1}.jpg`
-      try {
-        await copyFile(join(tmpDir, entry.file), join(outputDir, destName))
-        result.push(destName)
-      } catch {
-        /* 单张复制失败就跳过，不影响其余 */
+      // 2) 逐个算模糊度（越小越清晰）
+      const scored: { file: string; blur: number }[] = []
+      for (const file of candidates) {
+        const blur = await this.measureBlur(join(tmpDir, file), signal)
+        scored.push({ file, blur })
       }
+
+      // 3) 取最清晰的前 N 张，复制到最终的 frames/ 目录并改成稳定的文件名
+      scored.sort((a, b) => a.blur - b.blur)
+      const picked = scored.slice(0, count)
+
+      const stem = frameStem(absPath, frameKey)
+      const result: string[] = []
+      for (let i = 0; i < picked.length; i++) {
+        const entry = picked[i] as { file: string; blur: number }
+        const destName = `${stem}-still${i + 1}.jpg`
+        try {
+          await copyFile(join(tmpDir, entry.file), join(outputDir, destName))
+          result.push(destName)
+        } catch {
+          /* 单张复制失败就跳过，不影响其余 */
+        }
+      }
+
+      return result
+    } finally {
+      // 无论成功还是提前返回，临时目录都必须清掉（旧候选图会被下次探测误读）
+      await removeDir(tmpDir)
     }
-
-    // 清掉临时目录（尽力而为，失败不影响结果）
-    await removeDir(tmpDir)
-
-    return result
   }
 
   /**

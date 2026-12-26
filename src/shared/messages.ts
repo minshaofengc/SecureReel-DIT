@@ -42,11 +42,14 @@ export type MsgKey =
   | 'engine.verifyNoFileOnAnyTarget'
   | 'engine.copyBlockedOnAllTargets'
   | 'engine.verifyFileMissing'
+  | 'engine.verifyNotRegular'
   | 'engine.verifySizeMismatch'
   | 'engine.verifyTargetReadFail'
   | 'engine.verifyReadFailLog'
   | 'engine.resumeFrom'
   | 'engine.prepareWriteFail'
+  | 'engine.prepareFileFail'
+  | 'engine.pathBusy'
   | 'engine.prepareWriteQuarantined'
   | 'engine.writeFail'
   | 'engine.writeInterrupted'
@@ -68,6 +71,8 @@ export type MsgKey =
   // ---- JobManager：创建任务 ----
   | 'job.sourceMissing'
   | 'job.sourceEmpty'
+  | 'job.scanIncomplete'
+  | 'job.cancelledCannotStart'
   | 'job.nestedPath'
   | 'job.sameVolume'
   | 'job.targetNotWritable'
@@ -121,6 +126,8 @@ export type MsgKey =
   | 'ipc.invalidTargetPath'
   | 'ipc.jobRunningCannotDelete'
   | 'ipc.parentMissing'
+  | 'ipc.reportFileMissing'
+  | 'ipc.reportFileForbidden'
   | 'ipc.diagnosticsZipMissing'
   | 'ipc.diagnosticsZipSpawn'
   | 'ipc.diagnosticsZipFailed'
@@ -213,6 +220,12 @@ const MESSAGES: Record<MsgKey, Record<Language, string>> = {
     'zh-CN': '仅校验：目标上不存在该文件。',
     en: 'Verify only: the file does not exist on the target.'
   },
+  'engine.verifyNotRegular': {
+    'zh-CN':
+      '仅校验：目标不是独立的普通文件（是符号链接/硬链接，或与源指向同一文件），不能证明存在独立副本。目标未做任何改动。',
+    en:
+      'Verify only: the target is not an independent regular file (it is a symlink/hard link, or points at the same file as the source), so it does not prove an independent copy exists. The target was not modified.'
+  },
   'engine.verifySizeMismatch': {
     'zh-CN':
       '仅校验：目标上该文件大小与源不一致（现有 {actual} 字节，源 {expected} 字节）。该文件可能不完整或不是同一素材；目标文件未做任何改动。',
@@ -235,6 +248,15 @@ const MESSAGES: Record<MsgKey, Record<Language, string>> = {
     'zh-CN': '无法准备写入：{reason}',
     en: 'Cannot prepare for writing: {reason}'
   },
+  'engine.prepareFileFail': {
+    'zh-CN': '该文件无法写入此目标（目标盘继续使用）：{reason}',
+    en: 'This file cannot be written to this target (the target stays in use): {reason}'
+  },
+  'engine.pathBusy': {
+    'zh-CN': '另一个正在运行的任务正在写同一目标分片，已跳过该文件（避免并发写坏分片）。',
+    en: 'Another running job is writing the same target partial file; this file was skipped to avoid corrupting it.'
+  },
+
   'engine.prepareWriteQuarantined': {
     'zh-CN': '目标「{label}」准备写入失败，该盘已隔离：{reason}',
     en: 'Target "{label}" failed during write preparation and has been quarantined: {reason}'
@@ -316,6 +338,14 @@ const MESSAGES: Record<MsgKey, Record<Language, string>> = {
   'job.sourceEmpty': {
     'zh-CN': '该来源路径下没有找到任何可校验的文件。',
     en: 'No verifiable files were found under the source path.'
+  },
+  'job.scanIncomplete': {
+    'zh-CN': '来源扫描不完整，已停止创建任务（不会悄悄漏拷）：{reason}',
+    en: 'The source scan was incomplete, so no job was created (files are never silently skipped): {reason}'
+  },
+  'job.cancelledCannotStart': {
+    'zh-CN': '已取消任务不能再次启动。',
+    en: 'A cancelled job cannot be started again.'
   },
   'job.nestedPath': {
     'zh-CN': '目标「{path}」与来源路径相互包含。把素材拷进自己里面会造成无限递归，已拒绝。',
@@ -524,6 +554,14 @@ const MESSAGES: Record<MsgKey, Record<Language, string>> = {
   'ipc.parentMissing': {
     'zh-CN': '母项目不存在。',
     en: 'Parent project not found.'
+  },
+  'ipc.reportFileMissing': {
+    'zh-CN': '报告文件不存在或已被移动。',
+    en: 'The report file does not exist or has been moved.'
+  },
+  'ipc.reportFileForbidden': {
+    'zh-CN': '只能打开报告目录中的 HTML / PDF / JSON 文件。',
+    en: 'Only HTML / PDF / JSON files inside the reports directory can be opened.'
   },
   'ipc.diagnosticsZipMissing': {
     'zh-CN': '系统里没有找到打包工具 /usr/bin/zip，无法生成诊断包。',

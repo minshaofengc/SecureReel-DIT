@@ -1206,4 +1206,6 @@ export interface ScanResult {
   /** 卷上文件后缀直方图 */
   extensions: { ext: string; count: number; bytes: number }[]
   warnings: string[]
+  /** 会导致漏拷的扫描问题（目录不可读、文件数截断、符号链接跳过等） */
+  blockingWarnings?: string[]
 }

@@ -15,7 +15,7 @@
  */
 import { constants } from 'node:fs'
 import { access, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { AppPaths } from '../paths'
 
@@ -228,5 +228,13 @@ export async function isEmptyDirectory(path: string): Promise<boolean> {
 export function isSameOrNested(a: string, b: string): boolean {
   const left = resolve(a)
   const right = resolve(b)
-  return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
+  const norm = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
+  const l = norm(left)
+  const r = norm(right)
+  return contains(l, r) || contains(r, l)
+}
+
+function contains(parent: string, child: string): boolean {
+  const rel = relative(parent, child)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }

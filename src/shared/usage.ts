@@ -177,6 +177,21 @@ export function backoffMs(attempts: number): number {
   return table[index] ?? 86_400_000
 }
 
+/**
+ * 服务端只接受 [今天 - 90 天, 今天 + 1 天] 的日期（见 Functions validate.ts）。
+ * 一条超窗的脏行会让整批返回 400 并永远排在队首，所以上报前先过滤掉。
+ */
+export const MAX_REPORT_DAY_AGE_DAYS = 90
+
+export function isReportableDay(day: string, nowMs: number): boolean {
+  const ms = Date.parse(`${day}T00:00:00Z`)
+  if (!Number.isFinite(ms)) return false
+  const now = new Date(nowMs)
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const diffDays = Math.round((ms - todayStart) / DAY_MS)
+  return diffDays >= -MAX_REPORT_DAY_AGE_DAYS && diffDays <= 1
+}
+
 /** 挑出这一轮该发的行：脏、到点、按日期升序。 */
 export function selectBatch<T extends UsageDayRow>(rows: T[], nowMs: number, limit = MAX_BATCH_DAYS): T[] {
   return rows

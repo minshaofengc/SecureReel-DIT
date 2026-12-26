@@ -307,6 +307,10 @@ export class JobManager {
     if (scan.fileCount === 0) {
       throw new Error(this.m('job.sourceEmpty'))
     }
+    const blockingWarnings = scan.blockingWarnings ?? []
+    if (blockingWarnings.length > 0) {
+      throw new Error(this.m('job.scanIncomplete', { reason: blockingWarnings[0] as string }))
+    }
 
     const safety = await (this.deps.storagePreflight ?? preflightStorage)({
       sourcePath,
@@ -525,6 +529,9 @@ export class JobManager {
 
   private async collectFileList(root: string): Promise<{ relPath: string; sizeBytes: number }[]> {
     const walk = await walkFiles(root)
+    if (walk.warnings.length > 0) {
+      throw new Error(this.m('job.scanIncomplete', { reason: walk.warnings[0] as string }))
+    }
     return walk.files.map((file) => ({ relPath: file.relPath, sizeBytes: file.sizeBytes }))
   }
 
@@ -569,11 +576,11 @@ export class JobManager {
     const job = store.getJob(jobId)
     if (job === null) throw new Error(this.m('job.notFound'))
     if (this.isRunning(jobId)) throw new Error(this.m('job.alreadyRunning'))
-    if (job.state === 'cancelled') throw new Error('已取消任务不能再次启动')
+    if (job.state === 'cancelled') throw new Error(this.m('job.cancelledCannotStart'))
     this.starting.add(jobId)
     try {
       await this.validateJobSafety(job, confirmation)
-      if (store.getJob(jobId)?.state === 'cancelled') throw new Error('任务已取消')
+      if (store.getJob(jobId)?.state === 'cancelled') throw new Error(this.m('job.cancelledCannotStart'))
       const settings = this.deps.getSettings()
       const gate = new PauseGate()
       const controller = new AbortController()
@@ -625,6 +632,9 @@ export class JobManager {
         }
       })
 
+      // 上面还有多次 await（LUT 文件检查等）；取消可能正好落在这段窗口里，
+      // 必须在真正入队前再查一次，否则会把已取消的任务重新跑起来。
+      if (store.getJob(jobId)?.state === 'cancelled') throw new Error(this.m('job.cancelledCannotStart'))
       store.updateJob(jobId, { state: 'queued' })
       this.emitState(jobId)
 
@@ -637,7 +647,7 @@ export class JobManager {
         let beganEngine = false
         try {
           await this.validateJobSafety(job, confirmation)
-          if (controller.signal.aborted) throw new Error('任务已取消')
+          if (controller.signal.aborted) throw new Error(this.m('job.cancelledCannotStart'))
           beganEngine = true
           const result = proxyOnly ? await engine.retryProxies() : await engine.run()
           terminalState = result.state
@@ -744,7 +754,7 @@ export class JobManager {
     this.starting.add(jobId)
     try {
       await this.validateJobSafety(job, confirmation)
-      if (this.deps.store.getJob(jobId)?.state === 'cancelled') throw new Error('任务已取消')
+      if (this.deps.store.getJob(jobId)?.state === 'cancelled') throw new Error(this.m('job.cancelledCannotStart'))
       const resetCount = this.deps.store.resetFailedFilesForRetry(jobId)
       if (resetCount === 0) throw new Error(this.m('job.noFailedFiles'))
       this.deps.logger.info('job', this.m('job.retryFailed', { count: resetCount }))

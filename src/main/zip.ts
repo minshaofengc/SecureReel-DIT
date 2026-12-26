@@ -14,7 +14,7 @@
  * 宁可抛错也不要生成一个能看但打不开的包。
  */
 import { createWriteStream } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 
@@ -104,9 +104,20 @@ interface CentralRecord {
  */
 export async function writeZip(outputPath: string, entries: readonly ZipEntry[]): Promise<void> {
   const stream = createWriteStream(outputPath)
+  // 必须挂 error 监听：目标目录不可写/磁盘满时流会异步发 'error'，
+  // 没有监听就是未捕获异常，会把 Electron 主进程直接带崩。
+  let failure: Error | null = null
+  stream.on('error', (error: Error) => {
+    if (failure === null) failure = error
+  })
   const write = (chunk: Buffer): Promise<void> =>
     new Promise((resolve, reject) => {
-      stream.write(chunk, (error) => (error != null ? reject(error) : resolve()))
+      if (failure !== null) return reject(failure)
+      stream.write(chunk, (error) => {
+        if (error != null) reject(error)
+        else if (failure !== null) reject(failure)
+        else resolve()
+      })
     })
 
   const central: CentralRecord[] = []
@@ -198,10 +209,26 @@ export async function writeZip(outputPath: string, entries: readonly ZipEntry[])
     await write(end)
 
     await new Promise<void>((resolve, reject) => {
-      stream.end((error?: Error | null) => (error != null ? reject(error) : resolve()))
+      let settled = false
+      const onError = (error: Error): void => {
+        if (settled) return
+        settled = true
+        reject(error)
+      }
+      stream.once('error', onError)
+      stream.end((error?: Error | null) => {
+        if (settled) return
+        settled = true
+        stream.off('error', onError)
+        if (error != null) reject(error)
+        else if (failure !== null) reject(failure)
+        else resolve()
+      })
     })
   } catch (error) {
     stream.destroy()
+    // 别留下一个写了一半、看起来像诊断包的 zip
+    await rm(outputPath, { force: true }).catch(() => undefined)
     throw error
   }
 }

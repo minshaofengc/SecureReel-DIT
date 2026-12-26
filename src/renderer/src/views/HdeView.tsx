@@ -71,9 +71,8 @@ export function HdeView(): ReactNode {
     }
     setBusy(true)
     try {
-      // 机型选择通过设置透传（IPC 只接收路径），这里直接调用即可
-      const result = await unwrap(window.securereel.hde.decide(sourcePath))
-      setDecision({ ...result, model: model === 'auto' ? result.model : model })
+      const result = await unwrap(window.securereel.hde.decide(sourcePath, model))
+      setDecision(result)
     } catch (error) {
       pushToast('error', error instanceof Error ? error.message : String(error))
     } finally {

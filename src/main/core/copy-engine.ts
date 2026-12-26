@@ -19,7 +19,7 @@
  *   · 绝不覆盖 —— 目标盘上已有同名不同内容的文件时明确报错并保留原文件。
  *     静默覆盖别人的素材在 DIT 流程里是事故，不是功能。
  */
-import { open, stat, lstat } from 'node:fs/promises'
+import { open, stat, lstat, realpath } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { FileHandle } from 'node:fs/promises'
 import type {
@@ -64,6 +64,15 @@ import { processProxy } from '@main/media/proxy-pipeline'
 import { ioCoordinator, volumeKey } from './io-coordinator'
 
 export const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024
+
+/**
+ * 进程内分片路径租约（partialPath → jobId）。
+ *
+ * 两个任务同时写同一目标盘、来源根目录又同名（例如两张卡都叫 DCIM）时，
+ * `.securereel-partial` 路径完全一样。后到者对该文件直接报错跳过，
+ * 不并发截断同一分片。
+ */
+const activePartialLeases = new Map<string, string>()
 
 /**
  * 中间态变更的合并窗口。
@@ -179,6 +188,8 @@ interface FileTargetWork {
   nameConflict: boolean
   /** 用户停用了这个目标 —— 不写入、也不算失败 */
   skipped: boolean
+  /** 本任务持有的分片路径租约（用于释放） */
+  leasedPath: string | null
 }
 
 interface FileOutcome {
@@ -555,6 +566,8 @@ export class CopyEngine {
     }
 
     const works = await this.prepareWorks(file, sourceSize)
+    let handedOff = false
+    try {
     const usable = works.filter((work) => work.fatalError === null && !work.skipped)
 
     if (usable.length === 0) {
@@ -615,6 +628,7 @@ export class CopyEngine {
 
     if (outcome.actualBytes !== file.sizeBytes) {
       store.updateFileSize(job.id, file.relPath, outcome.actualBytes)
+      store.addJobTotalBytes(job.id, outcome.actualBytes - file.sizeBytes)
       if (file.sizeBytes === 0 && outcome.actualBytes > 0) {
         this.log(
           'info',
@@ -623,7 +637,25 @@ export class CopyEngine {
       }
     }
 
+    handedOff = true
     this.scheduleVerification(file, works, outcome)
+    } finally {
+      // 取消/异常提前离开时释放本文件持有的分片租约；
+      // 正常交给后台校验时由校验任务结束时释放。
+      if (!handedOff) this.releaseWorkLeases(works)
+    }
+  }
+
+  /** 释放本任务在这些文件上持有的分片路径租约。 */
+  private releaseWorkLeases(works: FileTargetWork[]): void {
+    const jobId = this.deps.job.id
+    for (const work of works) {
+      if (work.leasedPath === null) continue
+      if (activePartialLeases.get(work.leasedPath) === jobId) {
+        activePartialLeases.delete(work.leasedPath)
+      }
+      work.leasedPath = null
+    }
   }
 
   /**
@@ -633,6 +665,7 @@ export class CopyEngine {
    */
   private async prepareWorks(file: PendingFile, sourceSize: number): Promise<FileTargetWork[]> {
     const { job, store } = this.deps
+    const sourceAbs = resolveInside(job.sourcePath, file.relPath)
     const works: FileTargetWork[] = []
 
     for (const slot of this.slots) {
@@ -650,7 +683,8 @@ export class CopyEngine {
         bytesWritten: 0,
         fatalError: slot.failed ? (slot.error ?? '目标不可用') : null,
         nameConflict: false,
-        skipped: !slot.enabled
+        skipped: !slot.enabled,
+        leasedPath: null
       }
 
       if (work.skipped || work.fatalError !== null) {
@@ -662,22 +696,50 @@ export class CopyEngine {
       // 真正的内容比对统一走后面的重读校验流程。
       if (this.verifyOnly) {
         try {
-          if (await pathExists(finalPath)) {
-            const info = await stat(finalPath)
-            if (sourceSize > 0 && info.size !== sourceSize) {
-              work.fatalError = this.m('engine.verifySizeMismatch', {
-                actual: info.size,
-                expected: sourceSize
-              })
-            } else {
-              work.adopted = true
-              work.completeBeforeWrite = true
-              work.verifyPath = finalPath
-              work.bytesWritten = 0
+          let linkInfo
+          try {
+            linkInfo = await lstat(finalPath)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+              work.fatalError = this.m('engine.verifyFileMissing')
+              works.push(work)
+              continue
             }
-          } else {
-            work.fatalError = this.m('engine.verifyFileMissing')
+            throw error
           }
+          // 必须看 lstat：符号链接 stat 出来也是普通文件，会拿源文件冒充独立副本。
+          if (!linkInfo.isFile()) {
+            work.fatalError = this.m('engine.verifyNotRegular')
+            works.push(work)
+            continue
+          }
+          if (sourceSize > 0 && linkInfo.size !== sourceSize) {
+            work.fatalError = this.m('engine.verifySizeMismatch', {
+              actual: linkInfo.size,
+              expected: sourceSize
+            })
+            works.push(work)
+            continue
+          }
+          // 硬链接 / 目标目录本身是指向源目录的符号链接：内容相同但不是独立副本。
+          const [sourceReal, targetReal, sourceStat] = await Promise.all([
+            realpath(sourceAbs),
+            realpath(finalPath),
+            stat(sourceAbs)
+          ])
+          const sameInode =
+            linkInfo.ino !== 0 &&
+            sourceStat.ino === linkInfo.ino &&
+            sourceStat.dev === linkInfo.dev
+          if (sourceReal === targetReal || sameInode) {
+            work.fatalError = this.m('engine.verifyNotRegular')
+            works.push(work)
+            continue
+          }
+          work.adopted = true
+          work.completeBeforeWrite = true
+          work.verifyPath = finalPath
+          work.bytesWritten = 0
         } catch (error) {
           work.fatalError = this.m('engine.verifyTargetReadFail', { reason: describeError(error) })
         }
@@ -699,7 +761,9 @@ export class CopyEngine {
             works.push(work)
             continue
           }
-          if (sourceSize > 0 && info.size === sourceSize) {
+          // 尺寸吻合（或源扫描为 0 字节：空文件 / CODEX VFS）→ 走重读校验，
+          // 省掉一次全量拷贝。0 字节不能直接当冲突：崩溃恢复后重试会永远卡死。
+          if (sourceSize === 0 || info.size === sourceSize) {
             // 尺寸吻合：走"重读校验"，省掉一次全量拷贝
             work.adopted = true
             work.completeBeforeWrite = true
@@ -745,18 +809,39 @@ export class CopyEngine {
           }
         }
 
+        // 同一分片正被另一个任务写入：只跳过这一个文件，不碰分片。
+        const leaseOwner = activePartialLeases.get(partialPath)
+        if (leaseOwner !== undefined && leaseOwner !== job.id) {
+          work.fatalError = this.m('engine.pathBusy')
+          works.push(work)
+          continue
+        }
         const handle = await open(partialPath, resumeOffset > 0 ? 'r+' : 'w')
-        if (resumeOffset > 0) {
-          // 截掉可能多出来的尾巴，避免残留脏字节
-          await handle.truncate(resumeOffset)
-          this.log(
-            'info',
-            this.m('engine.resumeFrom', {
-              offset: resumeOffset,
-              relPath: file.relPath,
-              label: slot.target.label
-            })
-          )
+        if (leaseOwner === undefined) {
+          activePartialLeases.set(partialPath, job.id)
+          work.leasedPath = partialPath
+        }
+        try {
+          if (resumeOffset > 0) {
+            // 截掉可能多出来的尾巴，避免残留脏字节
+            await handle.truncate(resumeOffset)
+            this.log(
+              'info',
+              this.m('engine.resumeFrom', {
+                offset: resumeOffset,
+                relPath: file.relPath,
+                label: slot.target.label
+              })
+            )
+          }
+        } catch (error) {
+          // 截断失败时句柄还没登记进 openWorks，必须在这里关掉
+          try {
+            await handle.close()
+          } catch {
+            /* 关闭失败保留原始错误 */
+          }
+          throw error
         }
         work.handle = handle
         work.writeOffset = resumeOffset
@@ -764,7 +849,23 @@ export class CopyEngine {
         this.openWorks.add(work)
         works.push(work)
       } catch (error) {
+        if (work.leasedPath !== null) {
+          if (activePartialLeases.get(work.leasedPath) === job.id) {
+            activePartialLeases.delete(work.leasedPath)
+          }
+          work.leasedPath = null
+        }
         work.fatalError = this.m('engine.prepareWriteFail', { reason: describeError(error) })
+        const code = (error as NodeJS.ErrnoException).code ?? ''
+        // 单文件命名/路径问题（Windows 非法字符、超长路径、目录与文件同名）
+        // 只让这一个文件失败；不要因为一个坏名字隔离整块健康的目标盘。
+        const pathSpecific = ['ENAMETOOLONG', 'EINVAL', 'EEXIST', 'ENOTDIR', 'EISDIR'].includes(code)
+        if (pathSpecific) {
+          work.fatalError = this.m('engine.prepareFileFail', { reason: describeError(error) })
+          this.log('warn', `${slot.target.label}: ${file.relPath} —— ${work.fatalError}`)
+          works.push(work)
+          continue
+        }
         slot.failed = true
         slot.error = work.fatalError
         store.updateTargetProgress(job.id, slot.target.id, {
@@ -856,6 +957,9 @@ export class CopyEngine {
                 (this.targetByteDeltas.get(work.slot.target.id) ?? 0) + length
               )
             } catch (error) {
+              // 取消/中止不是写入故障：直接向上抛，由 run() 按取消收尾，
+              // 不能把健康目标盘标成 failed 或记成写入失败。
+              if (this.cancelled || this.deps.signal.aborted) throw error
               work.fatalError = this.m('engine.writeFail', {
                 reason:
                   error instanceof ZeroByteWriteError
@@ -888,6 +992,10 @@ export class CopyEngine {
         this.emitProgress()
       }
     } catch (error) {
+      if (this.cancelled || this.deps.signal.aborted) {
+        this.flushTargetBytes(true)
+        throw error
+      }
       sourceError = this.m('engine.sourceReadFailShort', { reason: describeError(error) })
     } finally {
       if (sourceHandle !== null) {
@@ -938,7 +1046,7 @@ export class CopyEngine {
   /** 无需写入时（文件在目标上已完整），仍然必须算出源侧校验值。 */
   private async hashSourceOnly(sourceAbs: string): Promise<FileOutcome> {
     try {
-      const hash = await hashFileAt(sourceAbs, this.deps.job.hashAlgorithm)
+      const hash = await hashFileAt(sourceAbs, this.deps.job.hashAlgorithm, this.deps.signal)
       let size = 0
       try {
         size = (await stat(sourceAbs)).size
@@ -947,6 +1055,7 @@ export class CopyEngine {
       }
       return { sourceHash: hash, actualBytes: size, sourceError: null }
     } catch (error) {
+      if (this.cancelled || this.deps.signal.aborted) throw error
       return {
         sourceHash: '',
         actualBytes: 0,
@@ -978,8 +1087,12 @@ export class CopyEngine {
     })
 
     const task = (async (): Promise<void> => {
-      const results = await Promise.all(works.map((work) => this.verifyWork(file, work, outcome)))
-      await this.settleFile(file, outcome, results)
+      try {
+        const results = await Promise.all(works.map((work) => this.verifyWork(file, work, outcome)))
+        await this.settleFile(file, outcome, results)
+      } finally {
+        this.releaseWorkLeases(works)
+      }
     })()
 
     this.pendingVerifications.add(task)
@@ -1125,6 +1238,7 @@ export class CopyEngine {
           error: null
         }
       } catch (error) {
+        if (this.cancelled || this.deps.signal.aborted) throw error
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           work.nameConflict = true
           work.slot.conflictCount++

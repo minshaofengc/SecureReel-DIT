@@ -33,7 +33,6 @@ import { ensureDir } from './fs-utils'
 import { IS_MAC, IS_WINDOWS, TITLE_BAR_HEIGHT, USE_OVERLAY_TITLEBAR } from './platform'
 import { registerFrameProtocol, registerFrameScheme } from './protocol'
 import { UsageService } from './usage'
-import { AccountService } from './account'
 
 app.setName(APP_NAME)
 
@@ -58,7 +57,6 @@ if (smokeMode) app.disableHardwareAcceleration()
 let mainWindow: BrowserWindow | null = null
 /** 退出前要 flush 一次；正常启动失败时为 null。 */
 let usageService: UsageService | null = null
-let accountService: AccountService | null = null
 let logger: Logger | null = null
 let store: Store | null = null
 
@@ -145,6 +143,12 @@ function createWindow(settings: AppSettings): BrowserWindow {
       // 靠这一行提速，提升速度的旋钮在文件级并发里。
       backgroundThrottling: false
     }
+  })
+
+  // macOS 关闭窗口后应用仍驻留：mainWindow 必须置空，否则统计心跳
+  // 每 30 秒调用已销毁窗口的 isFocused()，刷 337 条「Object has been destroyed」。
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null
   })
 
   // 冒烟模式：不显示窗口（在无窗口服务器的环境里 show() 会挂住），
@@ -397,6 +401,13 @@ async function bootstrap(): Promise<void> {
 
   store = await Store.open(paths.dbFile)
 
+  // 上次崩溃时停在 running/queued 的任务没有运行句柄：归一为 paused，
+  // 否则界面只能暂停/取消，永远无法恢复。
+  const normalized = store.normalizeInterruptedJobs()
+  if (normalized > 0) {
+    logger.warn('app', `已把 ${normalized} 个上次未完成的任务标为已暂停，等待用户确认恢复。`)
+  }
+
   // 界面里的首帧缩略图走这个受控协议，不把文件系统暴露给渲染进程
   registerFrameProtocol(paths, logger)
 
@@ -434,7 +445,10 @@ async function bootstrap(): Promise<void> {
     store,
     logger,
     getSettings,
-    isFocused: () => mainWindow?.isFocused() ?? false,
+    isFocused: () => {
+      if (mainWindow === null || mainWindow.isDestroyed()) return false
+      return mainWindow.isFocused()
+    },
     getIdleSeconds: () => powerMonitor.getSystemIdleTime(),
     appVersion: APP_VERSION,
     // 开发模式与冒烟验证不往生产库写假安装；要联调时显式给端点。
@@ -444,23 +458,8 @@ async function bootstrap(): Promise<void> {
   })
   usageService = usage
 
-  /*
-   * 账号与设置同步。
-   *
-   * 与统计共用同一道网络闸门：开发与冒烟默认不发真实请求，
-   * 否则每跑一次测试就会在线上账号库里留下一个测试账号。
-   */
-  const account = new AccountService({
-    store,
-    logger,
-    sessionFile: join(paths.userDataDir, 'account.json'),
-    allowNetwork: app.isPackaged || Boolean(process.env['SECUREREEL_API_BASE']),
-    installId: () => usage.getInstallId(),
-    getSettings,
-    onSettingsApplied: (next) =>
-      emitToWindows({ type: 'settings:changed', payload: next }, () => mainWindow)
-  })
-  accountService = account
+  // 2.0.12 起账号登录与设置同步已下线：不启动账号服务、不注册相关 IPC、
+  // 不再读写 account.json。历史账号数据在服务端保留，客户端不再发起任何请求。
 
   const probeRunner = new FfprobeRunner({
     logger,
@@ -499,8 +498,8 @@ async function bootstrap(): Promise<void> {
   // Local-network companion is opt-in; no LAN listener exists until the user enables it.
   try {
     const companion = await MobileCompanion.open({
-      directory: paths.companionDir,
-      adapter: desktopAdapter(jobManager, store, paths.reportsDir)
+      directory: () => paths.companionDir,
+      adapter: desktopAdapter(jobManager, store, () => paths.reportsDir)
     })
     registerCompanionIpc(companion, () => mainWindow)
     app.on('before-quit', () => { void companion.stop() })
@@ -520,8 +519,7 @@ async function bootstrap(): Promise<void> {
     saveSettings,
     getMainWindow: () => mainWindow,
     fsTypeOf,
-    usage,
-    account
+    usage
   })
 
   mainWindow = createWindow(settings)
@@ -531,8 +529,6 @@ async function bootstrap(): Promise<void> {
    * 早于窗口创建启动只会白记一段"未聚焦"的存活时间。
    */
   usage.start()
-  // 已登录时重新绑定当前安装并拉一次设置；未登录是空操作。
-  account.start()
   powerMonitor.on('lock-screen', () => usage.setLocked(true))
   powerMonitor.on('unlock-screen', () => usage.setLocked(false))
   powerMonitor.on('suspend', () => usage.setLocked(true))
@@ -588,7 +584,6 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   // 先把内存里的统计落库，再关库 —— 顺序反了会丢最后几十秒。
   usageService?.stop()
-  accountService?.stop()
   void logger?.flush()
   try {
     store?.close()

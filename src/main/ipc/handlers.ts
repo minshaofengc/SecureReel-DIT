@@ -8,13 +8,15 @@
  */
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { basename, dirname, join } from 'node:path'
+import { realpath } from 'node:fs/promises'
+import { basename, dirname, join, sep } from 'node:path'
 import type { AppInfo, DataLocationCategory, DataLocationStatus, EncodersInfo } from '@shared/ipc'
 import type { UpdateCheckResult } from '@shared/update'
 import { IPC } from '@shared/ipc'
 import type {
   AppSettings,
   FileQueryFilter,
+  HdeCameraModel,
   ReportTheme,
   MainEvent,
   ProjectDetails,
@@ -46,9 +48,7 @@ import {
   titleBarOverlaySchema,
   updateParentProjectSchema,
   dataCategorySchema,
-  dataRelocateSchema,
-  accountRequestCodeSchema,
-  accountVerifySchema
+  dataRelocateSchema
 } from '@shared/schemas'
 import type { Store } from '@main/db/store'
 import type { Logger } from '@main/logger'
@@ -68,7 +68,6 @@ import { createDiagnosticsZip } from '@main/diagnostics'
 import { DATA_CATEGORIES, readLocations } from '@main/core/data-locations'
 import { relocateCategory, resetCategory } from '@main/data-relocate-service'
 import type { UsageService } from '@main/usage'
-import type { AccountService } from '@main/account'
 
 export interface Services {
   store: Store
@@ -84,7 +83,6 @@ export interface Services {
   /** 目标路径所在文件系统类型；拿不到返回 null（未知不拦） */
   fsTypeOf: (path: string) => Promise<string | null>
   usage: UsageService
-  account: AccountService
 }
 
 type Handler<T> = (payload: unknown) => Promise<T> | T
@@ -127,7 +125,7 @@ function newParentProjectId(): string {
 }
 
 export function registerIpcHandlers(services: Services): void {
-  const { store, paths, reportStore, jobManager, probeRunner, hde, logger, usage, account } = services
+  const { store, paths, reportStore, jobManager, probeRunner, hde, logger, usage } = services
 
   /*
    * IPC 层的用户可见错误文案。
@@ -194,8 +192,6 @@ export function registerIpcHandlers(services: Services): void {
     if ('arrirawHdePath' in patch) {
       void hde.status(true)
     }
-    // 登录状态下把改动推到云端（2 秒节流）；未登录时这是个空操作。
-    account.onSettingsSaved()
     return saved
   })
 
@@ -234,44 +230,7 @@ export function registerIpcHandlers(services: Services): void {
 
   register<boolean>(IPC.usageOpenPrivacy, () => usage.openPrivacyPolicy())
 
-  /* ---------------- 账号与设置同步 ---------------- */
-
-  register(IPC.accountStatus, () => account.status())
-
-  register<boolean>(IPC.accountRequestCode, async (payload) => {
-    const { email } = parseOrThrow<{ email: string }>(accountRequestCodeSchema, payload)
-    const result = await account.requestCode(email)
-    if (!result.ok) throw new Error(result.error ?? 'server')
-    return true
-  })
-
-  register(IPC.accountVerify, async (payload) => {
-    const { email, code } = parseOrThrow<{ email: string; code: string }>(
-      accountVerifySchema,
-      payload
-    )
-    const result = await account.verify(email, code)
-    if (!result.ok || result.data === undefined) throw new Error(result.error ?? 'server')
-    return result.data
-  })
-
-  register(IPC.accountLogout, async () => {
-    const result = await account.logout()
-    if (!result.ok || result.data === undefined) throw new Error(result.error ?? 'server')
-    return result.data
-  })
-
-  register(IPC.accountDelete, async () => {
-    const result = await account.deleteAccount()
-    if (!result.ok || result.data === undefined) throw new Error(result.error ?? 'server')
-    return result.data
-  })
-
-  register(IPC.accountSyncNow, async () => {
-    const result = await account.syncNow()
-    if (!result.ok || result.data === undefined) throw new Error(result.error ?? 'server')
-    return result.data
-  })
+  // 2.0.12 起账号登录与设置同步已下线（见 CHANGELOG）；相关 IPC 不再注册。
 
   /* ---------------- 卷 ---------------- */
 
@@ -746,15 +705,52 @@ export function registerIpcHandlers(services: Services): void {
     return jobManager.previewReport(jobId, theme ?? store.getSettings().reportTheme)
   })
 
-  register(IPC.reportsReveal, (payload) => {
+  /**
+   * 只允许打开/定位报告目录里的 html / pdf / json 文件。
+   * 旧实现接受任意绝对路径并交给 shell.openPath —— 渲染层一旦被注入，
+   * 等于任意本地程序/文件都能被主进程拉起。
+   */
+  const resolveReportFile = async (payload: unknown): Promise<string> => {
     const { path } = parseOrThrow<{ path: string }>(reportPathSchema, payload)
-    shell.showItemInFolder(path)
+    let actual: string
+    try {
+      actual = await realpath(path)
+    } catch {
+      throw new Error(m('ipc.reportFileMissing'))
+    }
+    const configured = services.getSettings().reportOutputDir
+    const roots = [paths.reportsDir, ...(configured === null ? [] : [configured])]
+    const norm = (value: string): string =>
+      process.platform === 'win32' ? value.toLowerCase() : value
+    let allowed = false
+    for (const root of roots) {
+      try {
+        const realRoot = await realpath(root)
+        const a = norm(actual)
+        const r = norm(realRoot)
+        if (a === r || a.startsWith(r + sep)) {
+          allowed = true
+          break
+        }
+      } catch {
+        /* 该根目录当前不可用 */
+      }
+    }
+    const lower = actual.toLowerCase()
+    const extOk = ['.html', '.pdf', '.json'].some((ext) => lower.endsWith(ext))
+    if (!allowed || !extOk) throw new Error(m('ipc.reportFileForbidden'))
+    return actual
+  }
+
+  register(IPC.reportsReveal, async (payload) => {
+    const actual = await resolveReportFile(payload)
+    shell.showItemInFolder(actual)
     return true
   })
 
   register(IPC.reportsOpen, async (payload) => {
-    const { path } = parseOrThrow<{ path: string }>(reportPathSchema, payload)
-    const error = await shell.openPath(path)
+    const actual = await resolveReportFile(payload)
+    const error = await shell.openPath(actual)
     if (error !== '') throw new Error(error)
     return true
   })
@@ -766,9 +762,21 @@ export function registerIpcHandlers(services: Services): void {
   register(IPC.hdeDecide, async (payload) => {
     const { path, model } = payload as { path?: unknown; model?: unknown }
     const { path: safePath } = parseOrThrow<{ path: string }>(reportPathSchema, { path })
+    const declared = parseOrThrow<{ model: HdeCameraModel | 'auto' }>(
+      {
+        safeParse: (value: unknown) => {
+          const raw = (value as { model?: unknown })?.model
+          const allowed = ['auto', 'alexa-mini', 'alexa-mini-lf', 'alexa-35', 'alexa-35-xtreme', 'alexa-265', 'unknown']
+          if (typeof raw !== 'string' || !allowed.includes(raw)) {
+            return { success: false, error: { issues: [{ message: '机型参数不合法' }] } }
+          }
+          return { success: true, data: { model: raw as HdeCameraModel | 'auto' } }
+        }
+      },
+      { model: model ?? 'auto' }
+    )
     const scan = await scanSource(safePath)
-    const declared = typeof model === 'string' ? (model as never) : 'auto'
-    return hde.decide(safePath, scan, declared)
+    return hde.decide(safePath, scan, declared.model)
   })
 
   /* ---------------- 通用键值 ---------------- */

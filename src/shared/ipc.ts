@@ -1,6 +1,5 @@
 import type { TargetPreflightResult, PreflightConfirmation } from './storage-safety'
 import type { UpdateCheckResult } from './update'
-import type { AccountStatus } from './account'
 /**
  * IPC 通道常量与请求/响应形状。
  *
@@ -14,6 +13,7 @@ import type {
   CopyJobFile,
   CopyTarget,
   DriveUsage,
+  HdeCameraModel,
   HdeCapabilityDecision,
   HdeToolStatus,
   IpcResult,
@@ -37,13 +37,6 @@ export const IPC = {
   updateOpenRelease: 'update:open-release',
   /** 打开隐私说明（地址由主进程写死并过白名单） */
   usageOpenPrivacy: 'usage:open-privacy',
-  /** 账号与设置同步 */
-  accountStatus: 'account:status',
-  accountRequestCode: 'account:request-code',
-  accountVerify: 'account:verify',
-  accountLogout: 'account:logout',
-  accountDelete: 'account:delete',
-  accountSyncNow: 'account:sync-now',
   companionStatus: 'companion:status',
   companionStart: 'companion:start',
   companionStop: 'companion:stop',
@@ -251,19 +244,6 @@ export interface DataRelocateRequest {
  * 邮箱只存在本机加密文件里，服务端只存哈希；`status()` 返回的 email
  * 仅供界面显示，不会随任何请求上传。
  */
-export interface AccountApi {
-  status(): Promise<IpcResult<AccountStatus>>
-  /** 发验证码；成功后返回 true */
-  requestCode(email: string): Promise<IpcResult<boolean>>
-  /** 校验验证码并登录；首次会自动建账号 */
-  verify(email: string, code: string): Promise<IpcResult<AccountStatus>>
-  logout(): Promise<IpcResult<AccountStatus>>
-  /** 注销账号：删账号、会话、绑定与云端设置 */
-  deleteAccount(): Promise<IpcResult<AccountStatus>>
-  /** 立即同步一次设置 */
-  syncNow(): Promise<IpcResult<AccountStatus>>
-}
-
 /** 预加载脚本暴露给渲染进程的 API 形状。 */
 export interface SecureReelApi {
   companion: {
@@ -295,7 +275,6 @@ export interface SecureReelApi {
     /** 打开隐私说明；地址由主进程写死并过白名单 */
     openPrivacyPolicy(): Promise<IpcResult<boolean>>
   }
-  account: AccountApi
   media: {
     /** 本机可用的代理编码器；首次调用会跑一遍试编码探测（结果会缓存） */
     encoders(): Promise<IpcResult<EncodersInfo>>
@@ -401,7 +380,7 @@ export interface SecureReelApi {
   }
   hde: {
     status(): Promise<IpcResult<HdeToolStatus>>
-    decide(path: string): Promise<IpcResult<HdeCapabilityDecision>>
+    decide(path: string, model?: HdeCameraModel | 'auto'): Promise<IpcResult<HdeCapabilityDecision>>
   }
   /**
    * 通用键值（`settings_kv` 里不属于 AppSettings 的零散状态）。

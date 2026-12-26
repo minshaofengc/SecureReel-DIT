@@ -15,6 +15,11 @@ import './styles/shell.css'
 import './styles/workbench.css'
 import './styles/monitor.css'
 import './styles/operations.css'
+/*
+ * 2026-11-25 新增的收尾层：环境光、面板高光、页面切换与全局微动效。
+ * 必须保持在最后 —— 它覆盖前五份文件里的基础规则。
+ */
+import './styles/polish.css'
 
 const container = document.getElementById('root')
 if (container === null) {

@@ -34,14 +34,6 @@ const api: SecureReelApi = {
   usage: {
     openPrivacyPolicy: () => invoke(IPC.usageOpenPrivacy, {})
   },
-  account: {
-    status: () => invoke(IPC.accountStatus, {}),
-    requestCode: (email) => invoke(IPC.accountRequestCode, { email }),
-    verify: (email, code) => invoke(IPC.accountVerify, { email, code }),
-    logout: () => invoke(IPC.accountLogout, {}),
-    deleteAccount: () => invoke(IPC.accountDelete, {}),
-    syncNow: () => invoke(IPC.accountSyncNow, {})
-  },
   media: {
     encoders: () => invoke(IPC.mediaEncoders)
   },
@@ -107,7 +99,7 @@ const api: SecureReelApi = {
   },
   hde: {
     status: () => invoke(IPC.hdeStatus),
-    decide: (path) => invoke(IPC.hdeDecide, { path })
+    decide: (path, model) => invoke(IPC.hdeDecide, { path, model })
   },
   kv: {
     get: (key) => invoke(IPC.kvGet, { key }),

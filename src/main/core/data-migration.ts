@@ -15,9 +15,12 @@
  * 幂等性不靠标记文件，而靠"目标数据库是否已存在"这个天然判据 ——
  * 迁移成功一次之后，第二次启动必然走进 `skipped`。
  */
-import { cp, copyFile } from 'node:fs/promises'
+import { cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathExists } from '../fs-utils'
+
+/** 完成标记：只有整套迁移（库 + 附属文件 + 报告）都就位后才写。 */
+const MIGRATION_MARKER = '.legacy-migration-v1'
 
 /** 1.x 的 userData 目录名（`app.setName('SecureReel DIT')` 的产物）。 */
 export const LEGACY_USER_DATA_DIR = 'SecureReel DIT'
@@ -63,37 +66,73 @@ export async function migrateLegacyUserData(
     return { status: 'skipped', reason: '新旧数据目录相同，无需迁移', copied: [] }
   }
 
-  if (await pathExists(join(currentUserDataDir, DB_FILE))) {
-    // 已经是第二次以后启动了（或者用户自己在 2.0 里跑过任务）—— 不重复迁移
-    return { status: 'skipped', reason: '2.0 的数据库已存在，不重复迁移', copied: [] }
+  if (await pathExists(join(currentUserDataDir, MIGRATION_MARKER))) {
+    return { status: 'skipped', reason: '1.x 数据已经迁移完成', copied: [] }
   }
 
   if (!(await pathExists(join(legacyUserDataDir, DB_FILE)))) {
     return { status: 'skipped', reason: '没有找到 1.x 的数据，按全新安装处理', copied: [] }
   }
 
+  const legacyReports = join(legacyUserDataDir, 'reports')
+  const currentReports = join(currentUserDataDir, 'reports')
   const copied: string[] = []
+
   try {
-    // 数据库三件套一起搬
-    for (const suffix of ['', ...DB_SIDECARS]) {
-      const name = `${DB_FILE}${suffix}`
-      const from = join(legacyUserDataDir, name)
-      if (await pathExists(from)) {
-        await copyFile(from, join(currentUserDataDir, name))
-        copied.push(name)
+    if (await pathExists(join(currentUserDataDir, DB_FILE))) {
+      // 旧版本（无标记文件）已经迁移过数据库。只把可能缺失的报告补回来
+      // （不覆盖已有文件），然后补上标记，不重复搬库。
+      if (await pathExists(legacyReports)) {
+        await cp(legacyReports, currentReports, {
+          recursive: true,
+          force: false,
+          errorOnExist: false
+        })
       }
+      await writeFile(MIGRATION_MARKER, new Date().toISOString(), 'utf8')
+      return { status: 'skipped', reason: '2.0 的数据库已存在，不重复迁移', copied: [] }
     }
 
-    // 报告档案整体搬（含 R001/R002 各修订目录、首尾帧、清单副本）。
-    // force:false + errorOnExist:false = 遇到已存在的条目跳过，绝不覆盖。
-    const legacyReports = join(legacyUserDataDir, 'reports')
-    if (await pathExists(legacyReports)) {
-      await cp(legacyReports, join(currentUserDataDir, 'reports'), {
-        recursive: true,
-        force: false,
-        errorOnExist: false
-      })
-      copied.push('reports/')
+    // 先全部复制到临时目录，完整成功后再移到最终位置：
+    // 以前直接写最终路径，中途失败会留下半截 DB，下次启动还会被当成
+    // “已迁移”永远跳过（甚至让 Store.open 直接报错起不来）。
+    const staging = join(currentUserDataDir, `.legacy-migration-${process.pid}-${Date.now()}`)
+    await mkdir(staging, { recursive: true })
+    try {
+      for (const suffix of ['', ...DB_SIDECARS]) {
+        const name = `${DB_FILE}${suffix}`
+        if (await pathExists(join(legacyUserDataDir, name))) {
+          await cp(join(legacyUserDataDir, name), join(staging, name), { force: false })
+        }
+      }
+      if (await pathExists(legacyReports)) {
+        await cp(legacyReports, join(staging, 'reports'), {
+          recursive: true,
+          force: false,
+          errorOnExist: false
+        })
+      }
+
+      // 顺序：附属文件先、主库最后。主库到位即代表三件套已完整，
+      // 中途崩溃时下次还能按「主库不存在」重跑这一段。
+      const items: string[] = [...DB_SIDECARS.map((suffix) => `${DB_FILE}${suffix}`), DB_FILE]
+      for (const name of items) {
+        if (!(await pathExists(join(staging, name)))) continue
+        if (await pathExists(join(currentUserDataDir, name))) continue
+        await rename(join(staging, name), join(currentUserDataDir, name))
+        copied.push(name)
+      }
+      if (await pathExists(join(staging, 'reports'))) {
+        await cp(join(staging, 'reports'), currentReports, {
+          recursive: true,
+          force: false,
+          errorOnExist: false
+        })
+        copied.push('reports/')
+      }
+      await writeFile(MIGRATION_MARKER, new Date().toISOString(), 'utf8')
+    } finally {
+      await rm(staging, { recursive: true, force: true }).catch(() => undefined)
     }
 
     return {
@@ -102,7 +141,7 @@ export async function migrateLegacyUserData(
       copied
     }
   } catch (error) {
-    // 迁移失败不能让 2.0 起不来：把已经搬了一半的情况说清楚，然后放行
+    // 迁移失败不能让 2.0 起不来：没有标记，下次启动会再试。
     return {
       status: 'failed',
       reason: error instanceof Error ? error.message : String(error),

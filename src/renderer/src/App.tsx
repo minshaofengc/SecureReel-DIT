@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AppStateProvider, unwrap, useAppState } from './state/AppState'
 import { NavProvider, useNav } from './state/NavState'
 import { I18nProvider, useI18n } from './i18n'
@@ -13,7 +13,6 @@ import { SettingsView } from './views/SettingsView'
 import { HelpView } from './views/HelpView'
 import { NavIcon } from './components/NavIcon'
 import { UpdateBanner } from './components/UpdateBanner'
-import { AccountButton } from './components/AccountButton'
 import { ViewSwitch, type ViewMode } from './components/ViewSwitch'
 import { PAGE_ICON, SEGMENTS, TOOL_PAGES, segmentOf, type Page } from './nav'
 
@@ -40,6 +39,18 @@ function Shell(): ReactNode {
    * 读回来之后再切过去不会看到布局跳动。
    */
   const [viewMode, setViewMode] = useState<ViewMode>('cards')
+
+  /*
+   * 切页时把内容区滚回顶部。
+   *
+   * 以前页面是同一棵 DOM 里换子节点，滚动位置会留在上一页的偏移上：
+   * 从长设置页跳到拷贝页，第一眼看到的可能是页面中段 —— 现场会以为
+   * "页面没打开"。这里显式归零，同时配合 .view 的入场动画。
+   */
+  const mainRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 })
+  }, [page])
 
   useEffect(() => {
     let cancelled = false
@@ -128,7 +139,6 @@ function Shell(): ReactNode {
               {t('top.running')} · {runningCount}
             </span>
           )}
-          <AccountButton />
           <div className="topbar__viewmode">
             <ViewSwitch value={viewMode} onChange={changeView} />
           </div>
@@ -180,15 +190,22 @@ function Shell(): ReactNode {
        * data-page 不是给 JS 读的，是给 CSS 读的：拷贝页有吸底操作条，
        * 右下角停靠区（.dock）要为它让位（见 app.css）。
        */}
-      <main className="main" data-page={page}>
-        {page === 'home' && <HomeView />}
-        {page === 'copy' && <CopyView />}
-        {page === 'queue' && <QueueView />}
-        {page === 'reports' && <ReportsView />}
-        {page === 'hde' && <HdeView />}
-        {page === 'project' && <ProjectView />}
-        {page === 'settings' && <SettingsView />}
-        {page === 'help' && <HelpView />}
+      <main className="main" data-page={page} ref={mainRef}>
+        {/*
+         * key={page} 让每次切页都是一次新的入场，而不是同一棵树改内容。
+         * CSS 在 polish.css 里：非拷贝页淡入 + 6px 上浮，拷贝页只淡入
+         * （固定吸底操作条不能被 transform 的包含块影响）。
+         */}
+        <div className="view" key={page}>
+          {page === 'home' && <HomeView />}
+          {page === 'copy' && <CopyView />}
+          {page === 'queue' && <QueueView />}
+          {page === 'reports' && <ReportsView />}
+          {page === 'hde' && <HdeView />}
+          {page === 'project' && <ProjectView />}
+          {page === 'settings' && <SettingsView />}
+          {page === 'help' && <HelpView />}
+        </div>
       </main>
 
       {/*

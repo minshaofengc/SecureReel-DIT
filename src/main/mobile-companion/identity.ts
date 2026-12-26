@@ -1,5 +1,5 @@
-import { generateKeyPair, randomBytes, sign, X509Certificate, createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { generateKeyPair, randomBytes, sign, X509Certificate, createHash, createPrivateKey } from 'node:crypto'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -63,25 +63,46 @@ async function generateIdentity(): Promise<{ key: string; cert: string }> {
     )
   }
 }
+function verifyIdentity(value: unknown): { key: string; cert: string } {
+  if (typeof value !== 'object' || value === null) throw new Error('Invalid companion identity')
+  const raw = value as { key?: unknown; cert?: unknown }
+  if (typeof raw.key !== 'string' || typeof raw.cert !== 'string') {
+    throw new Error('Invalid companion identity')
+  }
+  const cert = new X509Certificate(raw.cert)
+  if (!cert.checkPrivateKey(createPrivateKey(raw.key))) {
+    throw new Error('Invalid companion identity')
+  }
+  return { key: raw.key, cert: raw.cert }
+}
+
 export async function loadIdentity(
   directory: string
 ): Promise<{ key: string; cert: string; fingerprint: string }> {
   await mkdir(directory, { recursive: true, mode: 0o700 })
-  let identity: { key: string; cert: string }
+  const file = join(directory, 'identity.json')
+  let identity: { key: string; cert: string } | null = null
   try {
-    identity = JSON.parse(
-      await readFile(join(directory, 'identity.json'), 'utf8')
-    ) as typeof identity
+    identity = verifyIdentity(JSON.parse(await readFile(file, 'utf8')))
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      // 损坏的身份留档后重建，而不是让伴侣服务永久启用不了
+      await rename(file, `${file}.corrupt-${Date.now()}`).catch(() => undefined)
+    }
+  }
+  if (identity === null) {
     identity = await generateIdentity()
-    await writeFile(join(directory, 'identity.json'), JSON.stringify(identity), {
-      mode: 0o600,
-      flag: 'wx'
-    })
+    try {
+      await writeFile(file, JSON.stringify(identity), { mode: 0o600, flag: 'wx' })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      // 另一个调用刚写好：直接读它
+      identity = verifyIdentity(JSON.parse(await readFile(file, 'utf8')))
+    }
   }
   const cert = new X509Certificate(identity.cert)
-  if (!cert.checkPrivateKey((await import('node:crypto')).createPrivateKey(identity.key)))
+  if (!cert.checkPrivateKey(createPrivateKey(identity.key))) {
     throw new Error('Invalid companion identity')
+  }
   return { ...identity, fingerprint: createHash('sha256').update(cert.raw).digest('hex') }
 }

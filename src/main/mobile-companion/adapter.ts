@@ -126,8 +126,10 @@ export function scopedJob(job: CopyJob, roots: ApprovedRoot[]): CompanionJob | n
 export function desktopAdapter(
   manager: JobManager,
   store: Store,
-  reportsDir: string
+  reportsDir: string | (() => string)
 ): CompanionAdapter {
+  const currentReportsDir = (): string =>
+    typeof reportsDir === 'function' ? reportsDir() : reportsDir
   function requireJob(id: string, roots: ApprovedRoot[]): CompanionJob {
     const job = store.getJob(id)
     const scoped = job && scopedJob(job, roots)
@@ -252,8 +254,15 @@ export function desktopAdapter(
       if (manager.isRunning(id)) throw new Error('Report unavailable')
       const report = store.listReports(id).find((r) => r.revision === revision)
       const file = report?.files[kind as 'json' | 'html' | 'pdf']
-      if (!file) return null
-      const root = await realpath(reportsDir)
+      if (!file || report === undefined) return null
+      // 以该修订自己记录的目录为根：这样自定义 reportOutputDir、运行期换过
+      // 报告目录、以及默认目录三种情况都能通过，而别的路径仍被拒绝。
+      let root: string
+      try {
+        root = await realpath(report.dir ?? currentReportsDir())
+      } catch {
+        return null
+      }
       const actual = await realpath(file)
       const rel = relative(root, actual)
       if (

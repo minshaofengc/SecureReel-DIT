@@ -1,0 +1,754 @@
+/*
+ * 视觉收尾与动效层 —— 2026-11-25
+ *
+ * 方向：**精密仪器感**。骨架沿用方案 E（顶部三段导航 + 面板靠明度差分区），
+ * 本文件只做三件事：
+ *
+ *   ① 让"平"变成"有层次"：环境光、面板顶面高光、主按钮的内高光与落影、
+ *      页头前面的一小截强调线。全部走 tokens.css 的派生色，不新增皮肤。
+ *   ② 让"静"变成"有反馈"：页面切换、卡片/列表入场、悬停、按下、
+ *      进度条、运行指示灯、弹层。入场与切换只碰 opacity / transform；
+ *      进度宽度与状态灯属于低频更新，不参与布局重排。
+ *   ③ 把空白变成"仪表留白"：工作台待机态加一枚极淡的同心圆准星，
+ *      最近任务为空时给一条胶片齿孔轮廓。纯装饰，aria-hidden 之外
+ *      不承载任何信息。
+ *
+ * ⚠️ 本文件必须排在 main.tsx 的最后：它要覆盖 app.css / workbench.css /
+ *    operations.css 里的同名基础规则。顺序错了只会静默失效。
+ *
+ * ⚠️ 动画的 fill-mode 只用 backwards，不用 both / forwards。
+ *    app.css 里已经踩过一次：动画结束后残留的单位矩阵 transform 会让元素
+ *    成为 fixed 定位的包含块，卡片里的下拉浮层会跟着页面滚动漂移。
+ *    本文件的 @keyframes 末帧都回到 none / opacity:1，不存在残留。
+ */
+
+/* =========================================================================
+ * 环境
+ * ========================================================================= */
+
+/*
+ * 两团极淡的环境光：左上偏冷、右下偏暖（暖色来自 --info，各皮肤不同）。
+ * 它只在页面空白处可见 —— 面板本身还有自己的底色，不会被染色。
+ * 8% / 5% 是上限：再高就会变成"渐变网页"，而不是仪器。
+ */
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1100px 680px at 12% -10%, var(--ambient-a), transparent 64%),
+    radial-gradient(900px 560px at 108% 108%, var(--ambient-b), transparent 62%);
+}
+
+/* 顶栏：顶面高光 + 一条极轻的收口线，让 44px 的横带不再像一张贴纸 */
+.topbar {
+  background-image: linear-gradient(180deg, var(--sheen), transparent 78%);
+  box-shadow:
+    inset 0 -1px 0 var(--line-soft),
+    0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+/* 页头眉标前的一小截强调线：不靠字号，也能一眼看出"这一屏从这里开始" */
+.ops__heading > .ops__eyebrow,
+.page-head__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ops__heading > .ops__eyebrow::before,
+.page-head__kicker::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 18px;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.55;
+}
+
+.ops__heading h1 {
+  text-wrap: balance;
+}
+
+/* 工作台右上角的状态：从一行裸字变成一枚轻量状态胶囊 */
+.ops__state {
+  gap: 8px;
+  padding: 4px 10px 4px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.ops__state[data-tone='active'] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-soft));
+  background: var(--accent-soft);
+}
+
+.ops__state[data-tone='issue'] {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--line-soft));
+  background: var(--danger-soft);
+}
+
+/* =========================================================================
+ * 页面切换
+ * ========================================================================= */
+
+.view {
+  min-height: 100%;
+}
+
+/*
+ * 拷贝页固定着底部操作条。给整页加 transform 会临时改变 fixed 的包含块，
+ * 操作条会跟着页面滚走 300ms —— 所以拷贝页只淡入，不做位移。
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .main:not([data-page='copy']) .view {
+    animation: view-enter var(--dur-view) var(--ease-out-expo) backwards;
+  }
+
+  .main[data-page='copy'] .view {
+    animation: view-fade 180ms ease backwards;
+  }
+}
+
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes view-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* =========================================================================
+ * 按钮：悬停抬 1px，按下压回去
+ * ========================================================================= */
+
+.btn {
+  position: relative;
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-hover) var(--ease),
+    transform var(--dur-hover) var(--ease-out-expo);
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+  transition-duration: var(--dur-press);
+}
+
+/*
+ * 主按钮：实心强调色 + 顶部一道内高光 + 贴地的落影。
+ * 刻意不做渐变填充 —— 旧版主色→辅色的渐变曾被渲染成彩色斜纹（见 app.css）。
+ */
+.btn-primary,
+.btn--xl {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 6px 18px -12px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.btn-primary:hover:not(:disabled),
+.action-bar .btn--xl:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 24px -12px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.btn-primary:disabled,
+.btn--xl:disabled {
+  box-shadow: none;
+}
+
+/*
+ * 主按钮上的一次性扫光。只在 hover 时走一遍，不循环。
+ * 用伪元素而不是 background-position：不触发重绘整块按钮。
+ */
+.btn-primary::after,
+.btn--xl::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 22%,
+    rgba(255, 255, 255, 0.16) 48%,
+    transparent 74%
+  );
+  transform: translateX(-130%);
+  /*
+   * 默认不设过渡：鼠标移出时扫光直接回位，不反向再扫一遍。
+   * 过渡只写在 hover 态里，进入时才有动画。
+   */
+  transition: none;
+}
+
+.btn-primary:hover:not(:disabled)::after,
+.btn--xl:hover:not(:disabled)::after {
+  transform: translateX(130%);
+  transition: transform 520ms var(--ease-out-expo);
+}
+
+.btn-primary,
+.btn--xl {
+  overflow: hidden;
+}
+
+/* 图标按钮：悬停微放大；设置齿轮单独转一下，像真的被拧了 */
+.iconbtn svg {
+  transition: transform var(--dur-hover) var(--ease-spring);
+}
+
+.iconbtn:hover svg {
+  transform: scale(1.08);
+}
+
+.iconbtn[data-page='settings']:hover svg {
+  transform: rotate(28deg) scale(1.04);
+}
+
+.iconbtn:active {
+  transform: scale(0.94);
+  transition-duration: var(--dur-press);
+}
+
+/* 顶栏导航与账号头像：按下时给一点实体键程，悬停时轻微抬亮 */
+.seg,
+.subtab {
+  transition:
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-hover) var(--ease-out-expo);
+}
+
+.seg:active,
+.subtab:active {
+  transform: scale(0.97);
+  transition-duration: var(--dur-press);
+}
+
+.account-avatar {
+  transition:
+    transform var(--dur-hover) var(--ease-spring),
+    border-color var(--dur-hover) var(--ease),
+    box-shadow var(--dur-hover) var(--ease);
+}
+
+.account-avatar:hover {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* =========================================================================
+ * 面板与分区
+ * ========================================================================= */
+
+.card,
+.block--lead,
+.preflight,
+.ops__stage,
+.viewswitch {
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    var(--panel-shadow);
+}
+
+/* 对话框要比普通面板明显浮起来，不能沿用卡片那层很轻的落影 */
+.dialog-panel {
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    0 30px 80px -28px rgba(0, 0, 0, 0.55);
+}
+
+/* 输入控件聚焦时多一层很轻的光晕：在满屏面板里一眼能找到光标在哪 */
+.input:focus,
+.textarea:focus {
+  box-shadow:
+    0 0 0 var(--focus-ring-w) var(--accent-soft),
+    0 0 18px -8px var(--accent);
+}
+
+/* 设置页在宽屏下本来就容易拉成一张空表：收窄到 1040，标签与控件才靠得近 */
+.settings-page {
+  max-width: 1040px;
+}
+
+/* 设置项变成有分隔线的行，扫读时不必靠大段空白分组 */
+.settings-page .card > .field {
+  margin: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.settings-page .card > .field:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* =========================================================================
+ * 工作台
+ * ========================================================================= */
+
+.ops__stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.ops__stage > * {
+  position: relative;
+  z-index: 1;
+}
+
+/*
+ * 待机态的同心圆准星。340px 的圆只露出一部分，压在面板右侧，
+ * 暗色 35% / 亮色 16% —— 它是一块"仪表盘留白"，不是插画。
+ * 窄屏隐藏，避免和正文抢地方。
+ */
+.ops__stage--idle::after {
+  content: '';
+  position: absolute;
+  right: -86px;
+  top: 50%;
+  width: 340px;
+  height: 340px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  border: 1px solid var(--line-soft);
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    var(--line-soft) 0 1px,
+    transparent 1px 34px
+  );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0 52%, transparent 72%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0 52%, transparent 72%);
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+/* 亮色下 --line-soft 是深色，同样的透明度会比暗色重得多 */
+html[data-mode='light'] .ops__stage--idle::after {
+  opacity: 0.16;
+}
+
+@media (max-width: 920px) {
+  .ops__stage--idle::after {
+    display: none;
+  }
+}
+
+/* 流程条：四个步骤加 01–04 的等宽编号，读起来像一条作业工序 */
+.ops__workflow-rail {
+  counter-reset: ops-flow;
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+}
+
+.ops__workflow-rail > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ops__workflow-rail > span::before {
+  counter-increment: ops-flow;
+  content: counter(ops-flow, decimal-leading-zero);
+  font: 500 9px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  color: var(--accent-text);
+  opacity: 0.8;
+}
+
+/* 最近任务为空：一条极淡的胶片齿孔轮廓，替代一行孤零零的说明 */
+.ops__history-empty {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 96px;
+  padding-left: 122px;
+}
+
+.ops__history-empty::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 96px;
+  height: 58px;
+  transform: translateY(-50%);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background:
+    repeating-linear-gradient(
+        90deg,
+        transparent 0 7px,
+        var(--line-soft) 7px 10px,
+        transparent 10px 17px
+      )
+      top left / 100% 4px no-repeat,
+    repeating-linear-gradient(
+        90deg,
+        transparent 0 7px,
+        var(--line-soft) 7px 10px,
+        transparent 10px 17px
+      )
+      bottom left / 100% 4px no-repeat,
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 70%, transparent), transparent);
+  opacity: 0.8;
+}
+
+.ops__history-empty::after {
+  content: '';
+  position: absolute;
+  left: 42px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform: translateY(-50%);
+  border-left: 9px solid var(--text-faint);
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  opacity: 0.32;
+}
+
+@media (max-width: 650px) {
+  .ops__history-empty {
+    padding-left: 0;
+  }
+
+  .ops__history-empty::before,
+  .ops__history-empty::after {
+    display: none;
+  }
+}
+
+/* 任务/设备/队列行：悬停时左侧亮起 2px 的强调条，不整行变色到刺眼 */
+.ops__history-row,
+.ops__device,
+.qrow,
+.tgt {
+  position: relative;
+  transition:
+    background var(--dur-hover) var(--ease),
+    border-color var(--dur-hover) var(--ease),
+    color var(--dur-hover) var(--ease);
+}
+
+/* 只有可点击的历史任务行才亮强调条；设备行是只读信息，悬停只做轻微提亮 */
+.ops__history-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform var(--dur-hover) var(--ease-out-expo);
+}
+
+.ops__history-row:hover::before {
+  transform: scaleY(1);
+}
+
+.ops__history-row:hover,
+.ops__device:hover {
+  background: color-mix(in srgb, var(--surface-2) 62%, transparent);
+}
+
+/* 表格行也跟上同一套悬停节奏；只动背景，不动行高 */
+table.data tbody tr {
+  transition: background var(--dur-hover) var(--ease);
+}
+
+table.data tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-2) 58%, transparent);
+}
+
+/* =========================================================================
+ * 状态与进度
+ * ========================================================================= */
+
+/* 运行中的指示灯：一圈很轻的呼吸环。只在 run 状态出现 */
+@media (prefers-reduced-motion: no-preference) {
+  .dot[data-tone='run'],
+  .pill--run .pill__led {
+    animation: led-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes led-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 38%, transparent);
+  }
+  55% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+/*
+ * 进度条：宽度平滑推进，条内一道缓慢扫过的高光。
+ * 高光颜色取 --accent-ink，所以浅色皮肤上是白线、深色皮肤上是深线，
+ * 两边都能看见，不用为亮/暗各写一套。
+ */
+.progress > span {
+  position: relative;
+  overflow: hidden;
+  transition: width 320ms var(--ease-out-expo);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress.active:not(.indeterminate) > span::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--accent-ink) 26%, transparent) 50%,
+      transparent 100%
+    );
+    transform: translateX(-120%);
+    animation: progress-sheen 2.6s var(--ease) infinite;
+  }
+}
+
+@keyframes progress-sheen {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+/* =========================================================================
+ * 弹层与提示
+ * ========================================================================= */
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-overlay {
+    animation: overlay-in 160ms ease backwards;
+  }
+
+  .dialog-panel {
+    animation: dialog-in 260ms var(--ease-out-expo) backwards;
+  }
+
+  .update-banner {
+    animation: banner-in 320ms var(--ease-out-expo) backwards;
+  }
+
+  .toast {
+    animation: toast-in var(--dur-base) var(--ease-out-expo) backwards;
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.toast {
+  transition:
+    transform var(--dur-hover) var(--ease),
+    border-color var(--dur-hover) var(--ease),
+    box-shadow var(--dur-hover) var(--ease);
+}
+
+.toast:hover {
+  transform: translateX(-2px);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    var(--shadow-md);
+}
+
+/* 可展开区域：悬停与聚焦时标题提亮 */
+summary {
+  transition: color var(--dur-fast) var(--ease);
+}
+
+summary:hover {
+  color: var(--text);
+}
+
+/*
+ * 「安全作业原则」默认折叠，但它的 summary 长得像普通分区标题，
+ * 看不出能点。补一个右侧小箭头，展开时转 90°。
+ */
+.ops__safety > summary {
+  list-style: none;
+  align-items: center;
+}
+
+.ops__safety > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ops__safety > summary::after {
+  content: '›';
+  margin-left: auto;
+  color: var(--text-faint);
+  font: 16px/1 var(--font-mono);
+  transition: transform var(--dur-base) var(--ease-out-expo);
+}
+
+.ops__safety[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+/* =========================================================================
+ * 入场：工作台面板与列表的错落
+ * ========================================================================= */
+
+@media (prefers-reduced-motion: no-preference) {
+  .view .ops__stage,
+  .view .preflight,
+  .view .ops__recent,
+  .view .ops__devices {
+    animation: surface-in 360ms var(--ease-out-expo) backwards;
+  }
+
+  .view .ops__recent {
+    animation-delay: 50ms;
+  }
+
+  .view .ops__devices {
+    animation-delay: 70ms;
+  }
+
+  .ops__history-row,
+  .ops__device {
+    animation: row-in 320ms var(--ease-out-expo) backwards;
+  }
+
+  .ops__history-row:nth-child(1),
+  .ops__device:nth-child(1) {
+    animation-delay: 30ms;
+  }
+  .ops__history-row:nth-child(2),
+  .ops__device:nth-child(2) {
+    animation-delay: 55ms;
+  }
+  .ops__history-row:nth-child(3),
+  .ops__device:nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .ops__history-row:nth-child(4),
+  .ops__device:nth-child(4) {
+    animation-delay: 105ms;
+  }
+  .ops__history-row:nth-child(5),
+  .ops__device:nth-child(5) {
+    animation-delay: 130ms;
+  }
+  .ops__history-row:nth-child(n + 6),
+  .ops__device:nth-child(n + 6) {
+    animation-delay: 150ms;
+  }
+}
+
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* =========================================================================
+ * 减弱动态效果
+ *
+ * operations.css 末尾已经有一条全局 `animation-duration: .01ms !important`
+ * 兜底；这里只额外停掉那些"循环播放"的装饰，避免它们以 0.01ms 的周期
+ * 疯狂重绘。
+ * ========================================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-tone='run'],
+  .pill--run .pill__led,
+  .progress.active > span::after {
+    animation: none !important;
+  }
+
+  .btn:hover:not(:disabled),
+  .btn:active:not(:disabled),
+  .toast:hover,
+  .account-avatar:hover,
+  .seg:active,
+  .subtab:active,
+  .iconbtn:active {
+    transform: none;
+  }
+
+  .iconbtn:hover svg,
+  .iconbtn[data-page='settings']:hover svg {
+    transform: none;
+  }
+
+  .ops__history-row:hover::before {
+    transform: none;
+  }
+
+  /* 扫光属于纯装饰，减弱动态时直接不渲染 */
+  .btn-primary::after,
+  .btn--xl::after {
+    display: none;
+  }
+}

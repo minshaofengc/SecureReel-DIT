@@ -47,12 +47,24 @@ function dotTone(state: string): string {
  * 刻意不用 `toISOString()` 取时分秒 —— 那是 UTC，东八区会差 8 小时。
  * 用 `Intl.DateTimeFormat` 让它按本机时区输出，与用户手表上的时间一致。
  */
-function formatClockTime(iso: string): string {
+function formatClockTime(iso: string, language: 'zh-CN' | 'en' = 'zh-CN'): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(language, {
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false
+  }).format(date)
+}
+
+/** 日志里的本地时刻（含秒），不使用 UTC 的 ISO 切片。 */
+function formatLogTime(iso: string, language: 'zh-CN' | 'en'): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso.slice(11, 19)
+  return new Intl.DateTimeFormat(language, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
     hour12: false
   }).format(date)
 }
@@ -64,7 +76,7 @@ function formatClockTime(iso: string): string {
  * 只画相对趋势：纵轴按序列自身的最大值归一化，所以两端的绝对高度没有含义，
  * "有没有掉速"才是要看的。低于 8% 的峰谷不放大，避免噪声糊满整块。
  */
-function SpeedSparkline({ values }: { values: number[] }): ReactNode {
+function SpeedSparkline({ values, label }: { values: number[]; label: string }): ReactNode {
   const w = 320
   const h = 44
   const max = Math.max(...values, 1)
@@ -84,7 +96,7 @@ function SpeedSparkline({ values }: { values: number[] }): ReactNode {
       viewBox={`0 0 ${w} ${h}`}
       preserveAspectRatio="none"
       role="img"
-      aria-label="写入速度趋势"
+      aria-label={label}
     >
       <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth="1.5" />
     </svg>
@@ -191,7 +203,7 @@ const FileRow = memo(function FileRow({
  * 蓝色是唯一强调色、分区靠细线不靠卡片。
  */
 export function QueueView(): ReactNode {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   /*
    * 跳转此前是 App 传下来的 `onCreate` / `onReports` 回调，
    * 2026-10-05 改成从导航上下文取（见 state/NavState.tsx）。
@@ -318,22 +330,24 @@ export function QueueView(): ReactNode {
 
   /* ---------------- 拷贝信息（卡号 / 本次备注 / 归属） ---------------- */
 
-  const [info, setInfo] = useState<ProjectInfo | null>(null)
+  const [infoState, setInfoState] = useState<{ jobId: string; info: ProjectInfo } | null>(null)
+  const info = infoState !== null && infoState.jobId === selectedJobId ? infoState.info : null
   const [infoToken, setInfoToken] = useState(0)
-  const infoTimer = useRef<number | null>(null)
+  /** 每个任务各自的防抖定时器：切换任务时不能把上一个任务待保存的编辑清掉。 */
+  const infoTimers = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     if (selectedJobId === null) {
-      setInfo(null)
+      setInfoState(null)
       return
     }
     let cancelled = false
     void (async () => {
       try {
         const loaded = await unwrap(window.securereel.project.get(selectedJobId))
-        if (!cancelled) setInfo(loaded)
+        if (!cancelled) setInfoState({ jobId: selectedJobId, info: loaded })
       } catch {
-        if (!cancelled) setInfo(null)
+        if (!cancelled) setInfoState(null)
       }
     })()
     return () => {
@@ -344,19 +358,23 @@ export function QueueView(): ReactNode {
   const saveInfo = useCallback(
     (patch: Partial<ProjectInfo>) => {
       if (info === null || selectedJobId === null) return
+      const jobId = selectedJobId
       // 先本地生效，700ms 后再落库
       const next = { ...info, ...patch }
-      setInfo(next)
-      if (infoTimer.current !== null) window.clearTimeout(infoTimer.current)
-      infoTimer.current = window.setTimeout(() => {
+      setInfoState({ jobId, info: next })
+      const pending = infoTimers.current.get(jobId)
+      if (pending !== undefined) window.clearTimeout(pending)
+      const timer = window.setTimeout(() => {
+        infoTimers.current.delete(jobId)
         void (async () => {
           try {
-            await unwrap(window.securereel.project.save(selectedJobId, next))
+            await unwrap(window.securereel.project.save(jobId, next))
           } catch (error) {
             pushToast('error', error instanceof Error ? error.message : String(error))
           }
         })()
       }, 700)
+      infoTimers.current.set(jobId, timer)
     },
     [info, pushToast, selectedJobId]
   )
@@ -693,7 +711,6 @@ export function QueueView(): ReactNode {
                 <div className="mhead__acts">
                   <button type="button" className="btn btn-sm monitor__metadata-toggle" aria-controls="monitor-metadata" aria-expanded={metadataExpanded} onClick={() => setMetadataExpanded(!metadataExpanded)}>{t('p1.metadataToggle')}</button>
                   {(selected.state === 'draft' ||
-                    selected.state === 'cancelled' ||
                     selected.state === 'failed') &&
                     selected.filesFailed === 0 && (
                       <button
@@ -705,7 +722,9 @@ export function QueueView(): ReactNode {
                         {t('queue.start')}
                       </button>
                     )}
-                  {!isJobLive(selected.state) && selected.filesFailed > 0 && (
+                  {!isJobLive(selected.state) &&
+                    selected.state !== 'cancelled' &&
+                    selected.filesFailed > 0 && (
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
@@ -828,6 +847,8 @@ export function QueueView(): ReactNode {
                   selected.state === 'running' ||
                   selected.state === 'queued' ||
                   phase === 'reporting'
+                // 进度条的扫光只给真正在动的任务：排队中也发光会假装它在写盘
+                const moving = selected.state === 'running' || phase === 'reporting'
                 // 任务不跑的时候 activeFiles 是陈旧数据，别显示
                 const activeFiles = active ? (jobProgress?.activeFiles ?? []) : []
                 // 已用时按任务真实的 startedAt 算，而不是从界面挂载算起 ——
@@ -894,7 +915,9 @@ export function QueueView(): ReactNode {
                         {jobProgress.proxy.active !== null && (
                           <span className="mono faint">{jobProgress.proxy.active}</span>
                         )}
-                        {jobProgress.proxy.failed > 0 && !isJobLive(selected.state) && (
+                        {jobProgress.proxy.failed > 0 &&
+                          !isJobLive(selected.state) &&
+                          selected.state !== 'cancelled' && (
                           <button
                             type="button"
                             className="btn btn-sm"
@@ -949,24 +972,28 @@ export function QueueView(): ReactNode {
                           {elapsedSeconds !== null && (
                             <div className="st">
                               <div className="st__k" title={t('p0.elapsedWallHint')}>{t('queue.elapsed')}</div>
-                              <div className="st__v">{humanDuration(elapsedSeconds)}</div>
+                              <div className="st__v">{humanDuration(elapsedSeconds, language)}</div>
                             </div>
                           )}
                           {active && eta !== null && (
                             <div className="st">
                               <div className="st__k">{t('queue.eta')}</div>
-                              <div className="st__v">{humanDuration(eta)}</div>
+                              <div className="st__v">{humanDuration(eta, language)}</div>
                             </div>
                           )}
                           {active && etaFinishAt !== null && (
                             <div className="st">
                               <div className="st__k">{t('queue.etaFinishAt')}</div>
-                              <div className="st__v">{formatClockTime(etaFinishAt)}</div>
+                              <div className="st__v">{formatClockTime(etaFinishAt, language)}</div>
                             </div>
                           )}
                         </div>
                       </div>
-                      <Progress value={pct} tone={failed > 0 || selected.state === 'completed-with-errors' ? 'warn' : undefined} />
+                      <Progress
+                        value={pct}
+                        active={moving}
+                        tone={failed > 0 || selected.state === 'completed-with-errors' ? 'warn' : undefined}
+                      />
                     </div>
 
                     {/* 各目标：行式 + 细进度条，不用表格。
@@ -993,7 +1020,11 @@ export function QueueView(): ReactNode {
 {selected.mode === 'verify' ? (
                               <span className="tgt__await">{t('p0.readOnlyVerification')}</span>
                             ) : live !== undefined ? (
-                              <Progress value={percent(live.bytesCopied, total)} tone={hasFailure ? 'danger' : undefined} />
+                              <Progress
+                                value={percent(live.bytesCopied, total)}
+                                active={moving}
+                                tone={hasFailure ? 'danger' : undefined}
+                              />
                             ) : (
                               <span className="tgt__await">{t('p0.resultUnavailable')}</span>
                             )}
@@ -1027,7 +1058,7 @@ export function QueueView(): ReactNode {
                     {active && speedHistory.length > 2 && (
                       <div className="spark">
                         <div className="sec-h">{t('queue.speedTrend')}</div>
-                        <SpeedSparkline values={speedHistory} />
+                        <SpeedSparkline values={speedHistory} label={t('queue.speedTrend')} />
                       </div>
                     )}
 
@@ -1063,6 +1094,7 @@ export function QueueView(): ReactNode {
                           </div>
                         </div>
                         <Progress
+                          active={moving}
                           value={percent(
                             jobProgress?.analyzeDone ?? 0,
                             jobProgress?.analyzeTotal ?? 1
@@ -1283,19 +1315,17 @@ export function QueueView(): ReactNode {
                     </div>
 
                     <label className="field">
-                      <span className="field-label">{t('copy.copyNotes')}</span>
-                      <textarea
-                        className="textarea"
-                        maxLength={MAX_COPY_NOTES_LENGTH}
-                        value={info.copyNotes}
-                        onChange={(event) => saveInfo({ copyNotes: event.target.value })}
-                      />
                       <span className="field-label">
                         {t('copy.copyNotes')}
-                        <HintIcon text={t('copy.copyNotesHint')} label={t('copy.copyNotes')} inline />
+                        <HintIcon
+                          text={t('copy.copyNotesHint')}
+                          label={t('copy.copyNotes')}
+                          inline
+                        />
                       </span>
                       <textarea
                         className="textarea"
+                        maxLength={MAX_COPY_NOTES_LENGTH}
                         value={info.copyNotes}
                         onChange={(event) => saveInfo({ copyNotes: event.target.value })}
                       />
@@ -1357,7 +1387,7 @@ export function QueueView(): ReactNode {
               <div className="log">
                 {jobLogs.slice(-200).map((entry, index) => (
                   <div key={`${entry.at}-${index}`}>
-                    {entry.at.slice(11, 19)} [{entry.level.toUpperCase()}] {entry.message}
+                    {formatLogTime(entry.at, language)} [{entry.level.toUpperCase()}] {entry.message}
                   </div>
                 ))}
               </div>

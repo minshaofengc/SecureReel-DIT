@@ -583,7 +583,12 @@
   border:1px solid var(--line-soft);border-radius:3px;
   cursor:pointer;padding:5px 9px;font:500 11px var(--font-sans);
 }
-@media (max-width:1100px) {
+/*
+ * 窗口最小宽度是 1040。把折叠队列的断点放到 1020 以下之后，
+ * 1040 仍保留「队列 + 主区」两栏 —— 否则最小窗口下队列只剩一行标题，
+ * 下面再接一大块空白，既浪费又不像工作台。
+ */
+@media (max-width:1020px) {
   .monitor {grid-template-columns:minmax(0,1fr);}
   .monitor__list {grid-column:1;border-right:0;border-bottom:1px solid var(--line-soft);}
   .monitor__main {grid-column:1;min-width:0;}
@@ -736,7 +741,17 @@
 .companion-access li code { overflow-wrap: anywhere; }
 .hde-next-action { line-height: 1.6; padding: 10px 0; }
 .settings-page > .note { margin-top: 0; }
-.settings-page .card > .field { display: grid; grid-template-columns: minmax(150px, .75fr) minmax(180px, 1fr); gap: 5px 16px; align-items: center; }
+/*
+ * 设置页固定最多两列。
+ *
+ * 原先是 auto-fit：窗口 1040 时三张卡片排成三列，每张只剩 320px；
+ * 卡片里的两栏字段再分一次，路径输入框 + 「选择来源」按钮没有收缩余地，
+ * 直接压到右边卡片上（2026-11-25 截图复现）。两列之后每张约 486px，
+ * 路径行才有足够宽度；控件列的最小值也改为 0，允许输入框收缩。
+ */
+.settings-page .block-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-page .card > .field { display: grid; grid-template-columns: minmax(150px, .75fr) minmax(0, 1fr); gap: 5px 16px; align-items: center; min-width: 0; }
+.settings-page .card > .field > * { min-width: 0; }
 .settings-page .card > .field > .hint { grid-column: 2; margin-top: 0; }
 .settings-page .card > .field > .field-label { margin: 0; }
 .monitor__metadata-toggle { display: none; }
@@ -749,6 +764,7 @@
   .monitor__meta--expanded { display: block; grid-column: 1 / -1; border-top: var(--border-w) solid var(--line-soft); max-height: 45vh; overflow: auto; }
 }
 @media (max-width: 720px) {
+  .settings-page .block-grid { grid-template-columns: 1fr; }
   .settings-page .card > .field { grid-template-columns: 1fr; }
   .settings-page .card > .field > .hint { grid-column: 1; }
   .storage-safety { padding: 10px; }

@@ -1,13 +1,13 @@
 # SecureReel DIT
 
-[English](#english) · [简体中文](#简体中文) · [Official website / 官网](https://securereel.pages.dev/) · [Download 2.0.10 / 下载](https://github.com/minshaofengc/SecureReel-DIT/releases/tag/v2.0.10)
+[English](#english) · [简体中文](#简体中文) · [Official website / 官网](https://securereel.pages.dev/) · [Download 2.0.12 / 下载](https://github.com/minshaofengc/SecureReel-DIT/releases/tag/v2.0.12)
 
 ---
 
 ## English
 
 SecureReel DIT is a free, open-source camera media offload and verification tool for
-**macOS 13+, Windows 10/11 (x64) and Android 12+ (beta)**. It brings multi-target copying, xxHash64
+**macOS 13+, Windows 10/11 (x64) and Android 12+ (companion app)**. It brings multi-target copying, xxHash64
 verification, ASC MHL, PDF/JSON reports and the official HDE workflow together in one
 clear desktop interface.
 
@@ -52,10 +52,8 @@ Releases are **installers**. Both platforms get the same features and interface.
 - **Windows 10/11 (x64)**: an NSIS installer (`Setup`), plus a single-file portable
   executable (`Portable`) and a portable `zip`. Set machines often forbid
   installations — copy the portable build to a USB stick and run it from there.
-  > ⚠️ **The Windows build is currently a public beta.** The code is identical to the
-  > macOS build, but it has not been validated on enough real hardware yet. Keep a
-  > separate reliable backup of important media. See `README-先看我.md` inside the
-  > Windows package (includes a disclaimer).
+  > The Windows build is cross-built from the same source; real-hardware validation
+  > is still being expanded. Keep a separate reliable backup of important media.
 
 Neither platform needs a command line or Node.js — the matching FFmpeg/ffprobe is
 bundled, so thumbnails and metadata work out of the box.
@@ -176,7 +174,7 @@ FFmpeg/ffprobe are licensed under LGPL (LGPL-2.1 on macOS, LGPL-3.0 on Windows);
 
 ## 简体中文
 
-SecureReel DIT 是一款面向 **macOS 13+、Windows 10/11（x64）与 Android 12+（内测）** 的**免费开源**摄影机素材拷贝与校验工具。它将多目标拷贝、xxHash64 复核、ASC MHL、PDF/JSON 报告和 HDE 官方工作流放在一个清晰的桌面界面中。
+SecureReel DIT 是一款面向 **macOS 13+、Windows 10/11（x64）与 Android 12+（伴侣端）** 的**免费开源**摄影机素材拷贝与校验工具。它将多目标拷贝、xxHash64 复核、ASC MHL、PDF/JSON 报告和 HDE 官方工作流放在一个清晰的桌面界面中。
 
 ### 核心能力
 
@@ -199,12 +197,10 @@ SecureReel DIT 是一款面向 **macOS 13+、Windows 10/11（x64）与 Android 1
 - **macOS 13+**：`dmg`，Intel 与 Apple 芯片通用。打开磁盘映像，把应用拖进「应用程序」即可。
 - **Windows 10/11（x64）**：NSIS 安装程序（`Setup`），另附免安装单文件（`Portable`）与免安装 `zip` 三种形态。
   现场用的机器常常不允许装东西，用免安装那份拷到 U 盘就能跑。
-  > ⚠️ **Windows 版目前为公开测试版（Beta）**：代码与 mac 版完全一致，但尚未在
-  > 足够多的真机上完成验证。重要素材请另留一份可靠备份。详见 Windows 包内的
-  > `README-先看我.md`（含免责声明）。
+  > Windows 版由同一套源码交叉构建；真机验证仍在持续补充。重要素材请另留一份可靠备份。
 - **Android 12+**：`apk`，四架构通用（arm64-v8a / armeabi-v7a / x86 / x86_64）。
-  > ⚠️ **安卓版为内测候选（Beta）**：使用调试证书签名、包名 `com.securereelmobile.beta`，
-  > 将来正式签名版无法覆盖升级，需卸载重装；真机 USB、光学扫码、厂商后台与实时 TLS 尚未验收。
+  > 安卓版目前仍是 2.0.8 测试构建（调试证书签名、包名 `com.securereelmobile.beta`），
+  > 未随桌面版 2.0.9–2.0.12 更新；真机 USB、光学扫码、厂商后台与实时 TLS 尚未验收。
   > 仅用于测试，重要素材请另留可靠备份。
 
 桌面版都**不需要命令行、不需要 Node.js**，应用内置对应平台的 FFmpeg/ffprobe，装完即有完整的首帧图与元数据能力。
@@ -287,8 +283,11 @@ npm run dist:mac
 
 任务数据库、结构化日志、HDE 结果与不可变报告档案保存在 Electron 的用户数据目录里
 （macOS 在 `~/Library/Application Support/` 下，Windows 在 `%APPDATA%\` 下）。
-SecureReel DIT 不上传素材与任务数据，不格式化磁盘，不删除源素材。账号是可选的，只用于
-在多台机器之间同步设置；不登录也能使用全部功能。卸载应用不会删除你的任务与报告。
+SecureReel DIT 不上传素材与任务数据，不格式化磁盘，不删除源素材。本版（2.0.12）
+不提供账号登录与云端设置同步。软件默认发送极少量匿名使用统计（随机安装 ID、版本、
+平台、每日活跃与在线秒数、启动次数，不含路径、文件名、任务内容或硬件信息），可用环境变量
+`SECUREREEL_DISABLE_USAGE=1` 或启动参数 `--disable-usage-stats` 关闭；详见官网隐私说明。
+卸载应用不会删除你的任务与报告。
 
 ### 联系
 
@@ -298,6 +297,22 @@ Shanfly — [minshaofengc@gmail.com](mailto:minshaofengc@gmail.com)
 
 应用代码采用 [GPL-3.0-only](LICENSE)。本项目不随包分发任何字体；随包分发的 FFmpeg/ffprobe 按 LGPL 授权（macOS 为 LGPL-2.1，Windows 为 LGPL-3.0），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
+
+### 2.0.12 账号功能下线与安全/可靠性修复
+
+- **下线账号登录与设置同步**：移除顶栏登录入口、账号面板、相关 IPC 与启动时账号服务；
+  官网账号接口返回 410 Gone（历史数据保留不删），不再收发任何账号/同步请求。
+- 修复一批数据正确性问题：扫描不完整不再生成任务；仅校验模式拒绝符号链接/硬链接冒充独立副本；
+  目标盘清单只列该目标校验通过的文件；报告修订目录失败后不再永久卡死；数据目录迁移改用
+  SQLite 一致性快照；首帧/静帧文件名带路径哈希防撞名；修正 S-Log3 与 C-Log3 还原公式。
+- 修复可靠性与安全问题：崩溃后的任务可恢复；零字节素材与取消语义；并发任务共用分片保护；
+  报告/清单/诊断包写流错误不再挂起或崩溃；APFS 磁盘映像不再被当成物理独立盘；
+  统计上报跳过超窗脏行并落实 24 个月清理；`kv` 与报告打开路径收紧到白名单；伴侣状态损坏可自愈。
+
+### 2.0.11 可选账号、设置同步与更安静的界面（该版本账号功能已在 2.0.12 下线）
+
+- 曾在顶栏提供邮箱验证码登录并同步与机器无关的设置；2.0.12 起入口与服务全部关闭。
+- 匿名使用统计保持默认开启，可通过环境变量或启动参数关闭；新增隐私说明页。
 
 ### 2.0.10 更新检查、强制重读校验与首帧颜色还原
 

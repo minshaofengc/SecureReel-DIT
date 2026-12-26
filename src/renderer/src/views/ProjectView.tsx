@@ -34,6 +34,8 @@ export function ProjectView(): ReactNode {
   const [savedAt, setSavedAt] = useState<string | null>(null)
 
   const timerRef = useRef<number | null>(null)
+  /** 待落库的修改（含所属母项目 id）：切换母项目前必须先把它发出去。 */
+  const pendingRef = useRef<{ id: string; details: ProjectDetails } | null>(null)
   // 已加载过的母项目 id，避免自动保存回写之后又被重新加载覆盖掉正在输入的内容
   const loadedFor = useRef<string | null>(null)
   /** 当前这份 details 是否已经被用户动过（动过就不再被回捞结果替换） */
@@ -57,6 +59,23 @@ export function ProjectView(): ReactNode {
     if (selected === null) return
     if (loadedFor.current === selected.id) return
     const targetId = selected.id
+    // 离开上一个母项目时，把还没到 700ms 的修改立即落库（旧实现会被直接清掉）
+    const pending = pendingRef.current
+    if (pending !== null && pending.id !== targetId) {
+      pendingRef.current = null
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      void (async () => {
+        try {
+          await unwrap(window.securereel.parents.update(pending.id, { details: pending.details }))
+          await refreshParents()
+        } catch (error) {
+          pushToast('error', error instanceof Error ? error.message : String(error))
+        }
+      })()
+    }
     loadedFor.current = targetId
     touched.current = false
     setDetails(selected.details)
@@ -82,7 +101,7 @@ export function ProjectView(): ReactNode {
         /* 回捞只是补全，取不到不影响这一页的正常编辑 */
       }
     })()
-  }, [selected])
+  }, [selected, refreshParents, pushToast])
 
   const scheduleSave = useCallback(
     (next: ProjectDetails) => {
@@ -91,11 +110,14 @@ export function ProjectView(): ReactNode {
       loadedFor.current = selected.id
       touched.current = true
       setDetails(next)
+      const ownerId = selected.id
+      pendingRef.current = { id: ownerId, details: next }
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
       timerRef.current = window.setTimeout(() => {
         void (async () => {
+          if (pendingRef.current?.id === ownerId) pendingRef.current = null
           try {
-            const saved = await unwrap(window.securereel.parents.update(selected.id, { details: next }))
+            const saved = await unwrap(window.securereel.parents.update(ownerId, { details: next }))
             setSavedAt(saved.updatedAt)
             // 让全局列表跟上，否则切走再切回来会看到旧内容
             await refreshParents()

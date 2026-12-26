@@ -549,8 +549,12 @@
 }
 
 @media (max-width: 1180px) {
+  /*
+   * operations.css 在这一档隐藏了右栏 metadata，所以这里只能留两列。
+   * 原来写三列会留下一条 244px 的空白槽 —— 窗口 1101–1180 时整块右边是空的。
+   */
   .monitor {
-    grid-template-columns: 196px minmax(360px, 1fr) 244px;
+    grid-template-columns: 196px minmax(0, 1fr);
   }
 
   .monitor__main {

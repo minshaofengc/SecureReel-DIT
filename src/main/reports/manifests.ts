@@ -20,8 +20,8 @@
  * 否则会产出**架构校验不过的清单** —— 对方工具读不进来却不报错，只是少一半条目。
  */
 import { createHash } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
 import { mkdir, open, readdir } from 'node:fs/promises'
+import type { WriteStream } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { CopyJob, CopyJobFile, HashAlgorithm, ProjectInfo } from '@shared/types'
 import {
@@ -36,6 +36,23 @@ import { StreamWriter } from '@main/stream-writer'
 export const ASC_MHL_NAMESPACE = 'urn:ASC:MHL:v2.0'
 export const MHL_V1_NAMESPACE = 'http://mediahashlist.org/ns/1.0'
 export const ASC_MHL_FOLDER_NAME = 'ascmhl'
+
+/**
+ * 排他创建一个写流（`wx`）。
+ *
+ * 旧实现用默认 `'w'`：同名目标文件会被静默截断覆盖。清单必须「只新建、
+ * 不覆盖」，所以先 `open(..., 'wx')` 拿到文件句柄（EEXIST 会在这里抛出），
+ * 再把它包成 WriteStream。
+ */
+async function openExclusiveStream(absolute: string): Promise<WriteStream> {
+  const handle = await open(absolute, 'wx', 0o644)
+  return handle.createWriteStream({ encoding: 'utf8' })
+}
+
+/** 非 ASC 清单文件名里带上任务短 ID，避免两个任务的同名清单互相冲突。 */
+function jobSuffix(context: ManifestContext): string {
+  return context.job.id.replace(/[^A-Za-z0-9]/g, '').slice(-8) || 'job'
+}
 
 /**
  * 取某个算法在指定格式里的元素名。取不到就是"这个组合本来就不该被选中"。
@@ -140,9 +157,6 @@ export async function writeAscMhlManifest(
   await mkdir(folder, { recursive: true })
 
   const generation = await detectAscMhlGeneration(folder)
-  const filename = ascMhlFilename(generation, context.sourceLabel, context.now)
-  const absolute = join(folder, filename)
-
   const hashElement = requireHashElement(
     ASC_MHL_HASH_ELEMENTS,
     'ASC MHL 2.0',
@@ -150,7 +164,20 @@ export async function writeAscMhlManifest(
   )
   const hashdate = xmlDateTime(context.now)
 
-  const stream = createWriteStream(absolute, { encoding: 'utf8' })
+  // 并发写同一目录时可能算出同一个代次：EEXIST 就递增代次重试。
+  let filename = ''
+  let absolute = ''
+  let stream: WriteStream | null = null
+  for (let attempt = 0; attempt < 64 && stream === null; attempt++) {
+    filename = ascMhlFilename(generation + attempt, context.sourceLabel, context.now)
+    absolute = join(folder, filename)
+    try {
+      stream = await openExclusiveStream(absolute)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
+  if (stream === null) throw new Error('无法为 ASC MHL 清单找到一个未占用的代次文件名')
   const writer = new StreamWriter(stream)
   let entries = 0
 
@@ -227,7 +254,7 @@ export async function writeMhlV1Manifest(
   files: AsyncIterable<CopyJobFile>
 ): Promise<ManifestResult> {
   await mkdir(rootDir, { recursive: true })
-  const filename = `${safeBaseName(context.sourceLabel)}_${context.revision}.mhl`
+  const filename = `${safeBaseName(context.sourceLabel)}_${context.revision}_${context.job.hashAlgorithm}_${jobSuffix(context)}.mhl`
   const absolute = join(rootDir, filename)
 
   const hashElement = requireHashElement(
@@ -237,7 +264,7 @@ export async function writeMhlV1Manifest(
   )
   const hashdate = xmlDateTime(context.now)
 
-  const stream = createWriteStream(absolute, { encoding: 'utf8' })
+  const stream = await openExclusiveStream(absolute)
   const writer = new StreamWriter(stream)
   let entries = 0
 
@@ -341,11 +368,11 @@ export async function writeCsvManifest(
   files: AsyncIterable<CopyJobFile>
 ): Promise<ManifestResult> {
   await mkdir(rootDir, { recursive: true })
-  const filename = `${safeBaseName(context.sourceLabel)}_${context.revision}.csv`
+  const filename = `${safeBaseName(context.sourceLabel)}_${context.revision}_${context.job.hashAlgorithm}_${jobSuffix(context)}.csv`
   const absolute = join(rootDir, filename)
 
   const algorithm = context.job.hashAlgorithm
-  const stream = createWriteStream(absolute, { encoding: 'utf8' })
+  const stream = await openExclusiveStream(absolute)
   const writer = new StreamWriter(stream)
   let entries = 0
 
@@ -400,11 +427,11 @@ export async function writeJsonManifest(
   files: AsyncIterable<CopyJobFile>
 ): Promise<ManifestResult> {
   await mkdir(rootDir, { recursive: true })
-  const filename = `${safeBaseName(context.sourceLabel)}_${context.revision}.json`
+  const filename = `${safeBaseName(context.sourceLabel)}_${context.revision}_${context.job.hashAlgorithm}_${jobSuffix(context)}.json`
   const absolute = join(rootDir, filename)
 
   const algorithm = context.job.hashAlgorithm
-  const stream = createWriteStream(absolute, { encoding: 'utf8' })
+  const stream = await openExclusiveStream(absolute)
   const writer = new StreamWriter(stream)
   let entries = 0
 

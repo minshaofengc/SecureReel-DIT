@@ -160,11 +160,22 @@
   --dur-fast: 110ms;
   --dur-base: 180ms;
   --dur-slow: 280ms;
+  --dur-view: 300ms;   /* 整页切换，比卡片入场略长，视线才跟得上 */
+  --dur-hover: 150ms;  /* 悬停反馈 */
+  --dur-press: 70ms;   /* 按下，必须比悬停短，否则像卡住 */
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   /* 入场专用：起步慢、收尾快，让元素"落定"而不是"弹出来" */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   /* 回弹：末段轻微过冲。只给小控件（视图切换器的滑块）用 */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /*
+   * 光学收边用的派生色。本身不是"配色"，而是从当前皮肤里算出来的
+   * 顶面高光与环境光，所以不放进每套皮肤的必配清单：
+   * 换皮肤时它们会跟着 --accent-text / --info 一起变。
+   */
+  --ambient-a: color-mix(in srgb, var(--accent-text) 7%, transparent);
+  --ambient-b: color-mix(in srgb, var(--info) 5%, transparent);
 }
 
 /* =========================================================================
@@ -228,6 +239,10 @@ html[data-mode='dark'] {
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.5);
   --grid-line: rgba(255, 255, 255, 0.06);
 
+  /* 面板顶面的一道 1px 高光，以及很轻的落影：只负责"立起来"，不负责"浮起来" */
+  --sheen: rgba(255, 255, 255, 0.06);
+  --panel-shadow: 0 24px 44px -34px rgba(0, 0, 0, 0.9);
+
   --rail: #0c0d0f;         /* 侧栏比主区再深一档 */
   --rail-text: #eceef0;
   --rail-text-dim: #83888e;
@@ -290,6 +305,10 @@ html[data-mode='light'] {
   --shadow-sm: none;
   --shadow-md: 0 6px 20px rgba(22, 24, 26, 0.1);
   --grid-line: rgba(16, 20, 26, 0.06);
+
+  /* 与暗色块一一对应；亮色下高光不可见也无害，落影要更轻 */
+  --sheen: rgba(255, 255, 255, 0.9);
+  --panel-shadow: 0 18px 36px -30px rgba(22, 24, 26, 0.32);
 
   --rail: #1b1e22;
   --rail-text: #f0f1f3;

@@ -118,7 +118,8 @@ export async function scanSource(path: string, options: ScanOptions = {}): Promi
     warnings: [
       ...walk.warnings,
       ...(description?.readOnly === true ? [`该来源卷当前为只读挂载。`] : [])
-    ]
+    ],
+    blockingWarnings: walk.warnings
   }
 }
 

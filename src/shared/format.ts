@@ -22,13 +22,21 @@ export function humanRate(bytesPerSecond: number | null | undefined): string {
   return `${humanBytes(bytesPerSecond, 1)}/s`
 }
 
-export function humanDuration(seconds: number | null | undefined): string {
+export function humanDuration(
+  seconds: number | null | undefined,
+  language: 'zh-CN' | 'en' = 'zh-CN'
+): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0)
     return '—'
   const total = Math.round(seconds)
   const hours = Math.floor(total / 3600)
   const minutes = Math.floor((total % 3600) / 60)
   const secs = total % 60
+  if (language === 'en') {
+    if (hours > 0) return `${hours}h ${minutes}m`
+    if (minutes > 0) return `${minutes}m ${secs}s`
+    return `${secs}s`
+  }
   if (hours > 0) return `${hours} 小时 ${minutes} 分`
   if (minutes > 0) return `${minutes} 分 ${secs} 秒`
   return `${secs} 秒`

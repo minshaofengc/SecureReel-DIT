@@ -494,6 +494,24 @@ export class Store {
     return rows.map((row) => this.mapJob(row, this.listTargets(asString(row.id))))
   }
 
+  /**
+   * 上次进程异常退出时停在 running / queued 的任务没有任何运行句柄，
+   * 界面只会给「暂停/取消」—— 暂停报不在运行、取消后又再也不能启动。
+   * 启动时统一归一为 paused，让「恢复」按钮真正可用。
+   */
+  normalizeInterruptedJobs(): number {
+    const result = this.db
+      .prepare("UPDATE jobs SET state = 'paused' WHERE state IN ('running', 'queued')")
+      .run()
+    return Number(result.changes)
+  }
+
+  /** 用 SQLite 的一致性快照把当前数据库写到另一个文件（用于数据目录迁移）。 */
+  vacuumInto(targetFile: string): void {
+    if (targetFile.includes('\0')) throw new Error('目标路径不合法')
+    this.db.exec(`VACUUM INTO '${targetFile.replaceAll("'", "''")}'`)
+  }
+
   updateJob(jobId: string, patch: Partial<CopyJob>): void {
     const columns: string[] = []
     const values: SqlValue[] = []
@@ -613,6 +631,14 @@ export class Store {
          WHERE id = ?`
       )
       .run(delta.filesDone ?? 0, delta.filesFailed ?? 0, delta.bytesDone ?? 0, jobId)
+  }
+
+  /** CODEX VFS 等扫描为 0 字节的素材读出真实体积后，修正任务总量。 */
+  addJobTotalBytes(jobId: string, delta: number): void {
+    if (!Number.isFinite(delta) || delta === 0) return
+    this.db
+      .prepare('UPDATE jobs SET total_bytes = MAX(0, total_bytes + ?) WHERE id = ?')
+      .run(Math.trunc(delta), jobId)
   }
 
   /** 目标级计数器的原子自增。 */

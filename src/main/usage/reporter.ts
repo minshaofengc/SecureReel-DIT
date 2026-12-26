@@ -7,7 +7,13 @@
  *
  * 与更新检查不同的是：这里**可以**关掉，而且关掉后一个包都不发。
  */
-import { backoffMs, selectBatch, toPayloadDay, type UsagePayload } from '@shared/usage'
+import {
+  backoffMs,
+  isReportableDay,
+  selectBatch,
+  toPayloadDay,
+  type UsagePayload
+} from '@shared/usage'
 import type { Logger } from '../logger'
 import type { Store } from '../db/store'
 
@@ -74,8 +80,11 @@ export class UsageReporter {
     this.inflight = true
     try {
       const installId = this.deps.installId()
-      const rows = this.deps.store.listUsageRows(installId)
-      const batch = selectBatch(rows, this.now())
+      const now = this.now()
+      const rows = this.deps.store
+        .listUsageRows(installId)
+        .filter((row) => isReportableDay(row.day, now))
+      const batch = selectBatch(rows, now)
       if (batch.length === 0) return { sent: 0, ok: true }
 
       const payload: UsagePayload = {

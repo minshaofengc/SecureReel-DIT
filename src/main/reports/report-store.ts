@@ -55,8 +55,20 @@ import {
  * 前缀规则与拷贝引擎共用 `targetRelativePath()` —— 两边各算各的话，
  * 就会出现"清单里列了它、盘上却找不到"这种最难查的问题。
  */
-async function* manifestEntries(job: CopyJob, store: Store): AsyncIterable<CopyJobFile> {
+async function* manifestEntries(
+  job: CopyJob,
+  store: Store,
+  targetId?: string
+): AsyncIterable<CopyJobFile> {
   for await (const file of store.iterateFiles(job.id)) {
+    // 写到某个目标盘根目录的清单只能列**该目标上**校验通过的文件；
+    // 别的目标校验过不能当成这个盘有这份素材。
+    if (
+      targetId !== undefined &&
+      !file.results.some((result) => result.targetId === targetId && result.state === 'verified')
+    ) {
+      continue
+    }
     const relPath = targetRelativePath(job.sourceRootName, file.relPath)
     yield relPath === file.relPath ? file : { ...file, relPath }
   }
@@ -266,9 +278,25 @@ export class ReportStore {
     const baseDir = input.outputBaseDir ?? this.paths.reportsDir
     const dir = join(baseDir, job.id, revision)
 
-    if (await pathExists(dir)) {
-      // 只有并发或人工误操作才可能走到这里，必须炸掉而不是写进去
-      throw new Error(`修订目录 ${dir} 已存在。为避免覆盖历史报告，本次写入已中止。`)
+    const progressMarker = join(dir, '.securereel-report-in-progress')
+    await ensureDir(dirname(dir))
+    try {
+      // 非递归 mkdir 是排他创建：并发/重入时第二个调用会拿到 EEXIST。
+      await mkdir(dir)
+      await writeFile(progressMarker, '', 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      // 目录已存在：数据库里有这一修订 = 真正的历史报告，绝不动；
+      // 带「写入中」标记的孤儿目录（上次写到一半崩溃）可以清掉重来；
+      // 没有标记的未知目录（人工占位 / 外来文件）必须报错保留。
+      const archived = store.listReports(job.id).some((item) => item.revision === revision)
+      if (!archived && (await pathExists(progressMarker))) {
+        await rm(dir, { recursive: true, force: true })
+        await mkdir(dir)
+        await writeFile(progressMarker, '', 'utf8')
+      } else {
+        throw new Error(`修订目录 ${dir} 已存在。为避免覆盖历史报告，本次写入已中止。`)
+      }
     }
 
     /*
@@ -284,7 +312,8 @@ export class ReportStore {
      * （由 JobManager.generateReports 把守）。
      */
 
-    await ensureDir(dir)
+    let wroteRevision = false
+    try {
     await ensureDir(join(dir, 'frames'))
     await ensureDir(join(dir, 'manifest'))
 
@@ -317,16 +346,17 @@ export class ReportStore {
      * 一次调用只能被消费一遍。写成"先在外面建好 iterable 再复用"会在
      * 写第二个目标盘时得到一份**空清单**，而且不报错。
      */
-    const writeManifest = async (root: string): Promise<ManifestResult> => {
+    const writeManifest = async (root: string, targetId?: string): Promise<ManifestResult> => {
+      const entries = (): AsyncIterable<CopyJobFile> => manifestEntries(job, store, targetId)
       switch (job.manifestFormat) {
         case 'asc-mhl-2.0':
-          return writeAscMhlManifest(root, manifestContext, manifestEntries(job, store))
+          return writeAscMhlManifest(root, manifestContext, entries())
         case 'mhl-v1':
-          return writeMhlV1Manifest(root, manifestContext, manifestEntries(job, store))
+          return writeMhlV1Manifest(root, manifestContext, entries())
         case 'csv':
-          return writeCsvManifest(root, manifestContext, manifestEntries(job, store))
+          return writeCsvManifest(root, manifestContext, entries())
         case 'json':
-          return writeJsonManifest(root, manifestContext, manifestEntries(job, store))
+          return writeJsonManifest(root, manifestContext, entries())
         default: {
           const never: never = job.manifestFormat
           throw new Error(`未知清单格式：${String(never)}`)
@@ -338,7 +368,7 @@ export class ReportStore {
       for (const target of input.targets) {
         if (!target.enabled) continue
         try {
-          const result = await writeManifest(target.path)
+          const result = await writeManifest(target.path, target.id)
           manifestPaths.push(join(target.path, result.relPath))
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
@@ -427,6 +457,8 @@ export class ReportStore {
       summary
     }
     store.insertReport(row)
+    wroteRevision = true
+    await rm(progressMarker, { force: true }).catch(() => undefined)
 
     this.logger.info(
       'reports',
@@ -434,6 +466,14 @@ export class ReportStore {
     )
 
     return { revision: { ...row, files: { ...row.files } } }
+    } catch (error) {
+      // 渲染抛错、磁盘满、崩溃前的中断：清掉本次刚创建的修订目录。
+      // 否则 nextRevision() 仍算出同一个号，下次被「目录已存在」永久卡死。
+      if (!wroteRevision) {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      }
+      throw error
+    }
   }
 
   /** PDF 生成完之后回填路径。 */

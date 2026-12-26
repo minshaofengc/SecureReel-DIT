@@ -273,7 +273,7 @@ export const zhCN = {
   'update.failed': '检查失败：网络不可用或无法访问更新服务器。稍后可以再试。',
   'update.autoCheck': '自动检查新版本',
   'update.autoCheckHint':
-    '每 7 天检查一次，有新版本时在顶部提示一次。只读取版本号，不上传任何本机信息。关掉后不再检查更新；匿名使用统计是另一项独立开关，见设置页下方。',
+    '每 7 天检查一次，有新版本时在顶部提示一次。只读取版本号，不上传任何本机信息。关掉后不再检查更新。匿名使用统计是另一项独立开关：设环境变量 SECUREREEL_DISABLE_USAGE=1 或启动参数 --disable-usage-stats 可关闭，详见隐私说明。',
   'update.lastChecked': '上次检查：{time}',
   'update.neverChecked': '尚未检查过。',
   'app.initFailed': '初始化失败：{reason}',
@@ -703,7 +703,8 @@ export const zhCN = {
   'settings.openLogs': '打开日志目录',
   'settings.exportDiagnostics': '导出诊断包',
   'settings.diagExported': '诊断包已导出，请把它发给开发者。',
-  'settings.privacy': '本软件不上传遥测、不格式化磁盘、不删除源素材。所有数据都留在本机。',
+  'settings.privacy':
+    '本软件不上传素材、任务数据或本机文件，不格式化磁盘，不删除源素材。默认发送极少量匿名使用统计（随机安装 ID、版本、平台、每日活跃与在线秒数、启动次数，不含路径、文件名或硬件信息），可用环境变量 SECUREREEL_DISABLE_USAGE=1 或启动参数 --disable-usage-stats 关闭；详见帮助页「隐私与免责」。',
 
   'settings.frames': '素材首帧',
   'settings.extractFrames': '为视频素材提取首帧并写进报告',
@@ -789,7 +790,7 @@ export const zhCN = {
     '本软件的解码能力来自 FFmpeg。某些编解码器（如 H.264 / HEVC）可能涉及第三方专利，本项目不提供任何专利许可，使用者应自行确认其使用场景的合规性。',
   'help.privacy': '隐私与免责',
   'help.privacyBody':
-    '本软件不上传素材与任务数据，不格式化磁盘，不删除源素材。软件会发送一组可关闭的匿名使用统计（随机安装 ID、版本、平台、每日活跃与在线秒数、启动次数），不含路径、文件名、任务内容或硬件信息，可随时在设置中关闭并清空本机记录。校验通过只能说明写入的副本与源盘读取内容一致；源盘本身的物理损坏无法靠哈希发现，请务必保留原始卡直到确认备份无误。',
+    '本软件不上传素材与任务数据，不格式化磁盘，不删除源素材。软件默认发送一组匿名使用统计（随机安装 ID、版本、平台、每日活跃与在线秒数、启动次数），不含路径、文件名、任务内容或硬件信息；关闭方式：环境变量 SECUREREEL_DISABLE_USAGE=1 或启动参数 --disable-usage-stats，详见官网隐私说明。本版不提供账号登录与设置同步。校验通过只能说明写入的副本与源盘读取内容一致；源盘本身的物理损坏无法靠哈希发现，请务必保留原始卡直到确认备份无误。',
 
   /* ---------------- 隐私说明 ---------------- */
   'usage.policy': '隐私说明',
@@ -1100,7 +1101,7 @@ export const en: Record<MessageKey, string> = {
   'update.failed': 'Check failed: no network or the update server is unreachable. Try again later.',
   'update.autoCheck': 'Check for new versions automatically',
   'update.autoCheckHint':
-    'Checks once every 7 days and shows a single banner when a new version exists. It only reads a version number and never uploads anything about this machine. Turn it off to stop update checks; anonymous usage statistics is a separate switch further down.',
+    'Checks once every 7 days and shows a single banner when a new version exists. It only reads a version number and never uploads anything about this machine. Turn it off to stop update checks. Anonymous usage statistics is a separate opt-out: set SECUREREEL_DISABLE_USAGE=1 or launch with --disable-usage-stats; see the privacy note.',
   'update.lastChecked': 'Last checked: {time}',
   'update.neverChecked': 'Not checked yet.',
   'app.initFailed': 'Initialization failed: {reason}',
@@ -1557,7 +1558,7 @@ export const en: Record<MessageKey, string> = {
   'settings.exportDiagnostics': 'Export diagnostics',
   'settings.diagExported': 'Diagnostics exported. Please send the file to the developer.',
   'settings.privacy':
-    'No telemetry, no disk formatting, no deleting source media. Everything stays on this machine.',
+    'The app never uploads media, job data or local files, never formats a disk, and never deletes source media. It sends a small set of anonymous usage statistics by default (random install ID, version, platform, daily active/alive seconds, launch count — no paths, file names or hardware details). Disable with SECUREREEL_DISABLE_USAGE=1 or --disable-usage-stats; see Privacy & disclaimer in Help.',
 
   'settings.frames': 'Clip first frames',
   'settings.extractFrames': 'Extract a first frame from every video clip',
@@ -1646,7 +1647,7 @@ export const en: Record<MessageKey, string> = {
     'Decoding is provided by FFmpeg. Some codecs (such as H.264 / HEVC) may be covered by third-party patents; this project grants no patent licence, and users should confirm compliance for their own use.',
   'help.privacy': 'Privacy & disclaimer',
   'help.privacyBody':
-    'The app never uploads media or job data, never formats a disk, and never deletes source media. It does send a switchable set of anonymous usage statistics (a random install ID, version, platform, daily active and alive seconds, launch count). No paths, file names, job content or hardware details are included, and you can turn it off at any time in Settings, which also clears the local record. Passing verification only means the written copy matches what was read from the source. Physical damage on the source itself cannot be detected by hashing — always keep the original card until the backup is confirmed.',
+    'The app never uploads media or job data, never formats a disk, and never deletes source media. It sends anonymous usage statistics by default (a random install ID, version, platform, daily active and alive seconds, launch count) with no paths, file names, job content or hardware details. Disable them with SECUREREEL_DISABLE_USAGE=1 or --disable-usage-stats; see the privacy note on the website. Account sign-in and settings sync are not available in this version. Passing verification only means the written copy matches what was read from the source. Physical damage on the source itself cannot be detected by hashing — always keep the original card until the backup is confirmed.',
 
   /* ---------------- Privacy note ---------------- */
   'usage.policy': 'Privacy note',

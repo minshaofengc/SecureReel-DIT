@@ -179,17 +179,25 @@ export function Field({
 export function Progress({
   value,
   tone,
-  indeterminate = false
+  indeterminate = false,
+  active = false
 }: {
   /** 0–100。不定态下会被忽略。 */
   value?: number
   tone?: 'warn' | 'danger'
   indeterminate?: boolean
+  /**
+   * 任务是否真的在跑。只有 active 的条子在 CSS 里带扫光；
+   * 已完成/暂停的条子必须静止 —— 一条还在流动的 100% 进度条
+   * 会让人以为程序没停。
+   */
+  active?: boolean
 }): ReactNode {
   const clamped = Math.max(0, Math.min(100, value ?? 0))
   const classes = ['progress']
   if (tone !== undefined) classes.push(tone)
   if (indeterminate) classes.push('indeterminate')
+  if (active) classes.push('active')
   return (
     <div className={classes.join(' ')}>
       <span style={indeterminate ? undefined : { width: `${clamped}%` }} />

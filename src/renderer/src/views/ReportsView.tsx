@@ -11,7 +11,7 @@ import { useI18n } from '../i18n'
 import { revealLabelKey } from '../platform'
 
 export function ReportsView(): ReactNode {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const { jobs, parents, reports, refreshReports, pushToast, appInfo, settings, progress } =
     useAppState()
   const [jobId, setJobId] = useState<string | null>(null)
@@ -365,7 +365,7 @@ export function ReportsView(): ReactNode {
                   </div>
                   <div className="item">
                     <div className="label">{t('reports.duration')}</div>
-                    <div className="value">{humanDuration(revision.summary.durationSeconds)}</div>
+                    <div className="value">{humanDuration(revision.summary.durationSeconds, language)}</div>
                   </div>
                   <div className="item">
                     <div className="label">{t('copy.hashAlgorithm')}</div>

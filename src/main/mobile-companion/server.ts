@@ -200,31 +200,43 @@ export class MobileCompanion {
   private port: number | null = null
   private pairing: { hash: string; expiresAt: number } | null = null
   private queue: Promise<unknown> = Promise.resolve()
-  private attempts = 0
-  private attemptWindow = 0
+  private readonly attemptsByClient = new Map<string, { count: number; windowStart: number }>()
   private activeRequests = 0
   private constructor(
-    private readonly options: { directory: string; adapter: CompanionAdapter },
+    private readonly options: {
+      directory: string | (() => string)
+      adapter: CompanionAdapter
+    },
     private readonly identity: { key: string; cert: string; fingerprint: string },
     private state: State
   ) {}
+  /** 目录可在运行期被「数据目录」设置迁移，每次取最新值。 */
+  private directory(): string {
+    return typeof this.options.directory === 'function'
+      ? this.options.directory()
+      : this.options.directory
+  }
   static async open(options: {
-    directory: string
+    directory: string | (() => string)
     adapter: CompanionAdapter
   }): Promise<MobileCompanion> {
-    const identity = await loadIdentity(options.directory)
+    const dir = typeof options.directory === 'function' ? options.directory() : options.directory
+    const identity = await loadIdentity(dir)
     let state: State = { version: 1, clients: [], roots: [], requests: {} }
+    const stateFile = join(dir, 'state.json')
     try {
-      state = stateSchema.parse(
-        JSON.parse(await readFile(join(options.directory, 'state.json'), 'utf8'))
-      )
+      state = stateSchema.parse(JSON.parse(await readFile(stateFile, 'utf8')))
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        // 损坏的 state.json 留档后用空状态启动：否则 open 抛错会让
+        // 伴侣服务和所有伴侣 IPC 永久不可用，只能手工删文件。
+        await rename(stateFile, `${stateFile}.corrupt-${Date.now()}`).catch(() => undefined)
+      }
     }
     return new MobileCompanion(options, identity, state)
   }
   private async save(): Promise<void> {
-    const file = join(this.options.directory, 'state.json')
+    const file = join(this.directory(), 'state.json')
     const temp = `${file}.tmp`
     await writeFile(temp, JSON.stringify(this.state), { mode: 0o600 })
     await rename(temp, file)
@@ -437,11 +449,15 @@ export class MobileCompanion {
     const path = req.url ?? ''
     if (!/^\/api\/v1\/[A-Za-z0-9_/-]+$/.test(path)) throw new ApiError(404, 'not_found')
     if (path === '/api/v1/pair' && req.method === 'POST') {
-      if (Date.now() - this.attemptWindow > 60000) {
-        this.attempts = 0
-        this.attemptWindow = Date.now()
+      const nowMs = Date.now()
+      const remote = req.socket.remoteAddress ?? 'unknown'
+      let bucket = this.attemptsByClient.get(remote)
+      // 时钟回拨时 nowMs < windowStart 也要重新开窗，否则会一直锁到时钟追上来
+      if (bucket === undefined || nowMs < bucket.windowStart || nowMs - bucket.windowStart > 60000) {
+        bucket = { count: 0, windowStart: nowMs }
+        this.attemptsByClient.set(remote, bucket)
       }
-      if (++this.attempts > 10) throw new ApiError(429, 'rate_limited')
+      if (++bucket.count > 10) throw new ApiError(429, 'rate_limited')
       const input = parse(
         z
           .object({
@@ -464,6 +480,7 @@ export class MobileCompanion {
           throw new ApiError(403, 'pairing_invalid')
         if (this.state.clients.length >= 32) throw new ApiError(409, 'client_limit')
         this.pairing = null
+        this.attemptsByClient.delete(remote)
         const token = randomBytes(32).toString('base64url')
         const clientId = `client_${randomBytes(12).toString('hex')}`
         this.state.clients.push({
