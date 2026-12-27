@@ -31,6 +31,60 @@ function likelyWorkspaceMount(path: string, label: string): boolean {
   return false
 }
 
+/**
+ * 空闲工作台右侧的送片示意图：素材卡 → 多目标盘 → 校验。
+ * 纯装饰、不携带真实读数；呼吸虚线只表达"路线畅通"，不会冒充任务进度。
+ */
+function HomeOffloadArt(): ReactNode {
+  return (
+    <svg className="hero-art" viewBox="0 0 380 236" role="presentation" focusable="false">
+      <defs>
+        <pattern id="home-art-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+          <circle cx="1.5" cy="1.5" r="1" fill="var(--grid-line)" />
+        </pattern>
+      </defs>
+      <rect x="0" y="0" width="380" height="236" rx="18" fill="url(#home-art-dots)" />
+
+      <g className="hero-art__card">
+        <rect x="43" y="76" width="86" height="112" rx="14" fill="var(--surface-2)" stroke="var(--line-soft)" transform="rotate(-7 86 132)" />
+        <rect x="52" y="64" width="88" height="116" rx="15" fill="var(--surface)" stroke="var(--hard-line)" />
+        <rect x="66" y="79" width="34" height="5" rx="2.5" fill="var(--text-faint)" />
+        <rect x="66" y="93" width="58" height="3" rx="1.5" fill="var(--line-soft)" />
+        <rect x="66" y="101" width="42" height="3" rx="1.5" fill="var(--line-soft)" />
+        <rect x="68" y="138" width="22" height="20" rx="5" fill="var(--surface-3)" stroke="var(--line-soft)" />
+        <rect x="75" y="145" width="8" height="6" rx="2" fill="var(--text-muted)" />
+        <circle cx="117" cy="93" r="7" fill="var(--accent)" />
+      </g>
+
+      <path className="hero-art__flow" d="M142 122 C 190 122, 190 86, 232 86" />
+      <path className="hero-art__flow" d="M142 122 C 190 122, 190 158, 232 158" />
+
+      <g className="hero-art__drives">
+        <rect x="234" y="62" width="78" height="48" rx="12" fill="var(--surface)" stroke="var(--hard-line)" />
+        <circle cx="250" cy="86" r="5" fill="var(--accent)" />
+        <rect x="262" y="78" width="36" height="4" rx="2" fill="var(--text-muted)" />
+        <rect x="262" y="88" width="24" height="3" rx="1.5" fill="var(--line-soft)" />
+        <rect x="234" y="134" width="78" height="48" rx="12" fill="var(--surface)" stroke="var(--hard-line)" />
+        <circle cx="250" cy="158" r="5" fill="var(--surface-3)" stroke="var(--text-faint)" />
+        <rect x="262" y="150" width="36" height="4" rx="2" fill="var(--text-muted)" />
+        <rect x="262" y="160" width="24" height="3" rx="1.5" fill="var(--line-soft)" />
+      </g>
+
+      <path className="hero-art__flow" d="M314 86 C 338 86, 332 104, 342 112" />
+      <path className="hero-art__flow" d="M314 158 C 338 158, 332 140, 342 132" />
+
+      <g className="hero-art__seal">
+        <circle cx="344" cy="122" r="22" fill="var(--surface-2)" stroke="var(--accent)" strokeWidth="1.5" />
+        <path d="M334 123.5 L341 130.5 L354.5 114.5" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      <text className="hero-art__step" x="78" y="200" textAnchor="middle">01</text>
+      <text className="hero-art__step" x="273" y="204" textAnchor="middle">02</text>
+      <text className="hero-art__step" x="344" y="160" textAnchor="middle">03</text>
+    </svg>
+  )
+}
+
 export function HomeView(): ReactNode {
   const { t, language } = useI18n()
   const { jobs, progress, recovered, parents } = useAppState()
@@ -227,18 +281,22 @@ export function HomeView(): ReactNode {
                 {t('ops.noActiveJob')}
               </div>
               <h1 className="hero__title">{t('ops.readyToStart')}</h1>
+              <div className="hero__cta hero__cta--idle">
+                <button
+                  type="button"
+                  className="btn btn-primary btn--hero"
+                  onClick={() => navigate('copy')}
+                >
+                  {t('ops.newJob')}
+                  <span className="hero__arrow" aria-hidden="true">
+                    →
+                  </span>
+                </button>
+                <span className="hero__spec">{t('home.heroSpec')}</span>
+              </div>
             </div>
-            <div className="hero__cta">
-              <button
-                type="button"
-                className="btn btn-primary btn--hero"
-                onClick={() => navigate('copy')}
-              >
-                {t('ops.newJob')}
-                <span className="hero__arrow" aria-hidden="true">
-                  →
-                </span>
-              </button>
+            <div className="hero__art" aria-hidden="true">
+              <HomeOffloadArt />
             </div>
           </section>
         )}
@@ -264,28 +322,61 @@ export function HomeView(): ReactNode {
               )}
             </div>
             {recent.length === 0 ? (
-              <p className="home__empty">{t('ops.noHistory')}</p>
-            ) : (
-              <div className="home__list">
-                {recent.map((job) => (
-                  <button
-                    type="button"
-                    key={job.id}
-                    className="home__row"
-                    onClick={() => focusJob(job.id)}
-                  >
-                    <span className="home__row-name">
-                      <b>{job.name}</b>
-                      <small>{parentName(job.parentProjectId)}</small>
-                    </span>
-                    <JobStateBadge state={job.state} />
-                    <span className="home__num">{humanBytes(job.bytesDone)}</span>
-                    <span className="home__num">
-                      {job.filesDone} / {job.totalFiles}
-                    </span>
-                  </button>
-                ))}
+              <div className="home__starters">
+                <span className="home__starters-label">{t('home.startTitle')}</span>
+                <div className="home__starter-grid">
+                  {(
+                    [
+                      ['project', '01', 'home.startProject', 'home.startProjectHint'],
+                      ['hde', '02', 'home.startHde', 'home.startHdeHint'],
+                      ['queue', '03', 'home.startMonitor', 'home.startMonitorHint'],
+                      ['reports', '04', 'home.startReports', 'home.startReportsHint']
+                    ] as const
+                  ).map(([target, index, titleKey, hintKey]) => (
+                    <button
+                      type="button"
+                      key={target}
+                      className="home-start"
+                      onClick={() => navigate(target)}
+                    >
+                      <span className="home-start__idx">{index}</span>
+                      <span className="home-start__text">
+                        <strong>{t(titleKey)}</strong>
+                        <small>{t(hintKey)}</small>
+                      </span>
+                      <span className="home-start__go" aria-hidden="true">↗</span>
+                    </button>
+                  ))}
+                </div>
               </div>
+            ) : (
+              <>
+                <div className="home__list">
+                  {recent.map((job) => (
+                    <button
+                      type="button"
+                      key={job.id}
+                      className="home__row"
+                      data-state={job.state}
+                      onClick={() => focusJob(job.id)}
+                    >
+                      <span className="home__row-name">
+                        <b>{job.name}</b>
+                        <small>{parentName(job.parentProjectId)}</small>
+                      </span>
+                      <JobStateBadge state={job.state} />
+                      <span className="home__num">{humanBytes(job.bytesDone)}</span>
+                      <span className="home__num">
+                        {job.filesDone} / {job.totalFiles}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="home__more" onClick={() => navigate('queue')}>
+                  {t('home.viewAllJobs')}
+                  <span aria-hidden="true">→</span>
+                </button>
+              </>
             )}
           </section>
         </div>
@@ -367,20 +458,24 @@ export function HomeView(): ReactNode {
 
         <section className="home__stats" aria-label={t('ops.title')}>
           <div className="stat">
+            <span className="stat__idx">01</span>
             <strong>{stats.jobs}</strong>
-            <span>{t('home.statJobs')}</span>
+            <span className="stat__label">{t('home.statJobs')}</span>
           </div>
           <div className="stat">
+            <span className="stat__idx">02</span>
             <strong>{stats.done}</strong>
-            <span>{t('home.statDone')}</span>
+            <span className="stat__label">{t('home.statDone')}</span>
           </div>
           <div className="stat">
+            <span className="stat__idx">03</span>
             <strong>{stats.files}</strong>
-            <span>{t('home.statFiles')}</span>
+            <span className="stat__label">{t('home.statFiles')}</span>
           </div>
           <div className="stat">
+            <span className="stat__idx">04</span>
             <strong>{humanBytes(stats.bytes)}</strong>
-            <span>{t('home.statBytes')}</span>
+            <span className="stat__label">{t('home.statBytes')}</span>
           </div>
         </section>
       </div>

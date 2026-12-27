@@ -1,5 +1,15 @@
 # 更新日志
 
+## 2.0.14 — HDE, parent projects, monitor and reports rework; UI audit fixes
+
+- **HDE workflow:** two route cards (CODEX Device Manager VFS read for ALEXA Mini / Mini LF; official ARRI/CODEX `arrirawhde` transcode for ALEXA 35 / 35 Xtreme / 265) with live tool status, mounted volumes or transcoder path/version, raw detection details, camera-model chips and an inline decision card. The downgrade acknowledgement is shown whenever an official tool is missing.
+- **Parent projects:** project rail with monogram cards, cover with camera/lens/crew/job facts, inline rename and create forms, the auto-saving project fields and clickable child-job progress rows.
+- **Monitor:** empty state rebuilt as a standby console with the monitor preview; active jobs get a large percentage, readable stat tiles, a numbered stage rail, target cards and unified project/log metadata. Completed clean jobs show the saved storage evidence instead of a duplicate “not checked” panel.
+- **Report archive:** delivery desk with selectable theme cards, revision timeline, a report sheet with open/reveal actions, four metric tiles and per-target rows; the delivery verdict and storage evidence follow the sheet.
+- **Workbench:** New offload sits directly under the headline; idle with no history shows four starter entries; cumulative readouts keep the page in one screen at 1320×880.
+- **UI fixes:** copy-page bottom action buttons are legible in dark and light themes, including their disabled states and ⌘↵ keycap; decorative rings and extra top rules outside bordered cards are removed; macOS window traffic lights are raised slightly.
+- **Website:** version 2.0.14 downloads, changelog entry and refreshed social preview screenshot.
+
 ## 2.0.13 — Interface finish: pure light/dark redesign, shorter copy, French
 
 - **New visual direction.** Pure greyscale day and night themes: near-black graphite with off-white type and a white primary action at night; clean white/light-grey with near-black type and a black primary action by day. No tinted backgrounds or coloured brand accent.

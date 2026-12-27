@@ -93,7 +93,9 @@ const WINDOW_BOOT_BG = { dark: '#121316', light: '#f4f5f6' } as const
 /**
  * 标题栏选项。
  *
- * - macOS：无边框 + 内缩的红绿灯（y 跟着顶栏 58px 的中线走：29 - 6 = 23）
+ * - macOS：无边框 + 内缩的红绿灯。位置比 58px 顶栏的几何中线略高一点
+ *   （参照 VS Code / Linear 一类主流桌面软件：按钮贴窗口上沿更近，视线落点和
+ *   左上角品牌区更齐；x=16 与顶栏内容的留白也更协调）
  * - Windows：无边框 + 右上角**系统原生**的最小化/最大化/关闭按钮
  *   （`titleBarOverlay` 由 Chromium 绘制，三态、DPI 缩放、高对比度模式、
  *   `Alt+F4`/`Win+↑` 全都是免费的；自绘按钮要把这些都自己实现一遍）
@@ -103,7 +105,7 @@ const WINDOW_BOOT_BG = { dark: '#121316', light: '#f4f5f6' } as const
  */
 function titleBarOptions(backgroundColor: string): Electron.BrowserWindowConstructorOptions {
   if (IS_MAC) {
-    return { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 23 } }
+    return { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 19 } }
   }
   if (IS_WINDOWS && USE_OVERLAY_TITLEBAR) {
     return {

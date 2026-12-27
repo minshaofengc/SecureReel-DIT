@@ -24,6 +24,11 @@ import './styles/polish.css'
  * 2.0.14「暗房」视觉层：暖炭 + 琥珀、一号大字、一行导航。必须排最后。
  */
 import './styles/redesign.css'
+/*
+ * 2.0.16 页面精修层：工作台、HDE、母项目、监控、报告的版式与视觉。
+ * 它覆盖 redesign.css 里的同名页级规则，必须继续排在最后。
+ */
+import './styles/studio.css'
 
 const container = document.getElementById('root')
 if (container === null) {

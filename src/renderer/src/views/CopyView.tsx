@@ -1594,7 +1594,7 @@ export function CopyView(): ReactNode {
       <div className="action-bar">
         <button
           type="button"
-          className="btn btn--xl"
+          className="btn btn-primary btn--xl"
           disabled={busy || (!canSubmit && pendingJobId === null)}
           title={t('copy.shortcutTitle', {
             keys: appInfo?.platform === 'win32' ? 'Ctrl+Enter' : '⌘↵'

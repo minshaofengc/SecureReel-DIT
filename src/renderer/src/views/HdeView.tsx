@@ -1,34 +1,61 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { HdeCameraModel, HdeCapabilityDecision, HdeToolStatus } from '@shared/types'
-import { Card, Note, PageHead, PathPicker } from '../components/ui'
-import { SelectBox } from '../components/ComboBox'
+import { PageHead, PathPicker } from '../components/ui'
 import { PAGE_INDEX } from '../nav'
 import { unwrap, useAppState } from '../state/AppState'
 import { useI18n } from '../i18n'
 
 /**
- * 机型下拉的取值顺序。
+ * HDE 工作流页。
  *
- * 机型名是产品名（ALEXA Mini / ALEXA 35…），任何语言下都保持原样；
- * 只有「自动识别」需要跟随界面语言，所以它单独走 i18n。
- * 这里曾经把「自动识别」也写死在常量里 —— 英文界面下会冒出一句中文。
+ * 只做编排与说明：
+ *   · 左侧路线（VFS）：ALEXA Mini / Mini LF 的 HDE 素材由 CODEX Device Manager 虚拟文件系统读取
+ *   · 右侧路线（转码）：ALEXA 35 / 35 Xtreme / 265 的 HDE 编码交给官方 arrirawhde
+ * 两条路线都只调用 ARRI / CODEX 的官方工具；本应用不实现、不逆向、不打包任何专有编码器。
  */
-const MODEL_VALUES: (HdeCameraModel | 'auto')[] = [
-  'auto',
-  'alexa-mini',
-  'alexa-mini-lf',
-  'alexa-35',
-  'alexa-35-xtreme',
-  'alexa-265'
-]
 
-/** 机型显示名（`auto` 除外，它取自 `t('hde.modelAuto')`）。 */
-const MODEL_NAMES: Partial<Record<HdeCameraModel | 'auto', string>> = {
+const VFS_MODELS: HdeCameraModel[] = ['alexa-mini', 'alexa-mini-lf']
+const TRANSCODE_MODELS: HdeCameraModel[] = ['alexa-35', 'alexa-35-xtreme', 'alexa-265']
+
+const MODEL_NAMES: Record<HdeCameraModel, string> = {
   'alexa-mini': 'ALEXA Mini',
   'alexa-mini-lf': 'ALEXA Mini LF',
   'alexa-35': 'ALEXA 35',
   'alexa-35-xtreme': 'ALEXA 35 Xtreme',
-  'alexa-265': 'ALEXA 265'
+  'alexa-265': 'ALEXA 265',
+  unknown: '—'
+}
+
+function HdeGlyph({ kind }: { kind: 'vfs' | 'transcoder' }): ReactNode {
+  if (kind === 'vfs') {
+    return (
+      <svg className="hde-glyph" viewBox="0 0 132 88" aria-hidden="true" focusable="false">
+        <rect x="8" y="10" width="44" height="66" rx="10" fill="var(--surface-2)" stroke="var(--hard-line)" />
+        <rect x="16" y="20" width="28" height="4" rx="2" fill="var(--text-muted)" />
+        <rect x="20" y="34" width="20" height="24" rx="5" fill="var(--surface)" stroke="var(--line-soft)" />
+        <circle cx="30" cy="46" r="5" fill="var(--accent)" />
+        <path d="M62 43 H76 M71 38 L77 43 L71 48" fill="none" stroke="var(--text-faint)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="88" y="14" width="36" height="58" rx="9" fill="var(--surface-2)" stroke="var(--hard-line)" />
+        <rect x="95" y="25" width="22" height="4" rx="2" fill="var(--text-muted)" />
+        <rect x="95" y="34" width="16" height="4" rx="2" fill="var(--line-soft)" />
+        <path d="M99 53 l4.5 4.5 L111 49" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg className="hde-glyph" viewBox="0 0 132 88" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="var(--text-faint)" strokeWidth="1.6" strokeLinecap="round">
+        <path d="M22 24 H10 M22 36 H10 M22 48 H10 M22 60 H10" />
+        <path d="M42 24 H54 M42 36 H54 M42 48 H54 M42 60 H54" />
+      </g>
+      <rect x="22" y="16" width="32" height="52" rx="8" fill="var(--surface-2)" stroke="var(--hard-line)" />
+      <text x="38" y="47" textAnchor="middle" className="hde-glyph__word">HDE</text>
+      <path d="M64 42 H78 M73 37 L79 42 L73 47" fill="none" stroke="var(--text-faint)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="88" y="12" width="36" height="64" rx="9" fill="var(--surface-2)" stroke="var(--hard-line)" />
+      <path d="M101 35 l11 9 l-11 9 z" fill="var(--accent)" />
+      <path d="M98 64 H115" stroke="var(--line-soft)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
 }
 
 export function HdeView(): ReactNode {
@@ -39,15 +66,6 @@ export function HdeView(): ReactNode {
   const [model, setModel] = useState<HdeCameraModel | 'auto'>('auto')
   const [decision, setDecision] = useState<HdeCapabilityDecision | null>(null)
   const [busy, setBusy] = useState(false)
-
-  const modelOptions = useMemo(
-    () =>
-      MODEL_VALUES.map((value) => ({
-        value,
-        label: value === 'auto' ? t('hde.modelAuto') : (MODEL_NAMES[value] ?? value)
-      })),
-    [t]
-  )
 
   const refresh = useCallback(async () => {
     setBusy(true)
@@ -80,139 +98,261 @@ export function HdeView(): ReactNode {
     }
   }, [model, pushToast, sourcePath, t])
 
-  return (
-    <div className="page">
-      <PageHead
-        index={PAGE_INDEX.hde}
-        kicker={t('nav.hde')}
-        title={t('hde.title')}
-      />
+  const readyCount =
+    status === null ? 0 : (status.vfsAvailable ? 1 : 0) + (status.transcoderPath !== null ? 1 : 0)
+  const toolSummary =
+    readyCount === 2
+      ? t('hde.toolsReady')
+      : readyCount === 1
+        ? t('hde.toolsPartial')
+        : t('hde.toolsMissing')
 
-      <Card
-        title={t('hde.toolStatus')}
-        actions={
+  const chooseModel = (next: HdeCameraModel | 'auto'): void => {
+    setModel(next)
+    setDecision(null)
+  }
+
+  return (
+    <div className="page page--hde">
+      <PageHead index={PAGE_INDEX.hde} kicker={t('nav.hde')} title={t('hde.title')} subtitle={t('hde.subtitle')} />
+
+      <section className="hde-console" aria-label={t('hde.toolStatus')}>
+        <header className="hde-console__head">
+          <div className="hde-console__title">
+            <span className="copy-step">01</span>
+            <div>
+              <h3>{t('hde.toolStatus')}</h3>
+              <span className="hde-summary" data-tone={readyCount === 2 ? 'ok' : 'warn'}>
+                <span className="dot" data-tone={readyCount === 2 ? 'ok' : 'warn'} aria-hidden="true" />
+                {status === null ? t('common.loading') : toolSummary}
+              </span>
+            </div>
+          </div>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void refresh()}>
             {t('common.refresh')}
           </button>
-        }
-      >
+        </header>
+
         {status === null ? (
-          <div className="faint">{t('common.loading')}</div>
+          <div className="hde-loading" role="status">
+            <span />
+            <span />
+            <span />
+          </div>
         ) : (
           <>
-            <div className="table-wrap">
-              <table className="data">
-                <tbody>
-                  <tr>
-                    <td style={{ width: 320 }}>{t('hde.vfs')}</td>
-                    <td>
-                      <span className={`badge ${status.vfsAvailable ? 'ok' : 'warn'}`}>
-                        {status.vfsAvailable ? t('hde.available') : t('hde.missing')}
-                      </span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>{t('hde.volumes')}</td>
-                    <td className="mono">
-                      {status.vfsVolumes.length === 0 ? t('common.none') : status.vfsVolumes.join('、')}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>{t('hde.transcoder')}</td>
-                    <td>
-                      <span className={`badge ${status.transcoderPath !== null ? 'ok' : 'warn'}`}>
-                        {status.transcoderPath !== null ? t('hde.available') : t('hde.missing')}
-                      </span>
-                      {status.transcoderPath !== null && (
-                        <div className="mono faint">{status.transcoderPath}</div>
-                      )}
-                    </td>
-                  </tr>
-                  {status.transcoderVersion !== null && (
-                    <tr>
-                      <td>{t('hde.version')}</td>
-                      <td className="mono">{status.transcoderVersion}</td>
-                    </tr>
+            <div className="hde-routes">
+              <article className="hde-route" data-ready={status.vfsAvailable}>
+                <header className="hde-route__head">
+                  <span className="hde-route__tag">{t('hde.vfsTag')}</span>
+                  <span className={`badge ${status.vfsAvailable ? 'ok' : 'warn'}`}>
+                    {status.vfsAvailable ? t('hde.available') : t('hde.missing')}
+                  </span>
+                </header>
+                <div className="hde-route__body">
+                  <HdeGlyph kind="vfs" />
+                  <div className="hde-route__copy">
+                    <span className="hde-route__models">ALEXA Mini · ALEXA Mini LF</span>
+                    <h4>{t('hde.routeVfs')}</h4>
+                    <p>{t('hde.routeVfsRole')}</p>
+                  </div>
+                </div>
+                <footer className="hde-route__data">
+                  <span className="hde-route__label">{t('hde.volumes')}</span>
+                  {status.vfsVolumes.length > 0 ? (
+                    <div className="hde-vols">
+                      {status.vfsVolumes.map((volume) => (
+                        <code key={volume} title={volume}>{volume}</code>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="faint">{t('hde.noVolumes')}</span>
                   )}
-                </tbody>
-              </table>
+                </footer>
+              </article>
+
+              <article className="hde-route" data-ready={status.transcoderPath !== null}>
+                <header className="hde-route__head">
+                  <span className="hde-route__tag">{t('hde.transcodeTag')}</span>
+                  <span className={`badge ${status.transcoderPath !== null ? 'ok' : 'warn'}`}>
+                    {status.transcoderPath !== null ? t('hde.available') : t('hde.missing')}
+                  </span>
+                </header>
+                <div className="hde-route__body">
+                  <HdeGlyph kind="transcoder" />
+                  <div className="hde-route__copy">
+                    <span className="hde-route__models">ALEXA 35 · 35 Xtreme · 265</span>
+                    <h4>{t('hde.routeTranscoder')}</h4>
+                    <p>{t('hde.routeTranscoderRole')}</p>
+                  </div>
+                </div>
+                <footer className="hde-route__data">
+                  <span className="hde-route__label">{t('common.path')}</span>
+                  {status.transcoderPath !== null ? (
+                    <div className="hde-toolpath">
+                      <code title={status.transcoderPath}>{status.transcoderPath}</code>
+                      {status.transcoderVersion !== null && (
+                        <span className="hde-version">
+                          {t('hde.version')} <code>{status.transcoderVersion}</code>
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="faint">{t('hde.missing')}</span>
+                  )}
+                </footer>
+              </article>
             </div>
 
-            <p className="hde-next-action">{t(status.vfsAvailable || status.transcoderPath !== null ? 'hde.nextReady' : 'hde.nextMissing')}</p>
-            <Note tone={status.requiresUserConfirmation ? 'warn' : undefined}>
-              <pre>{status.message}</pre>
-            </Note>
-
-            {status.transcoderPath === null && (
-              <label className="row-actions" style={{ marginTop: 10, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={settings.acceptHdeDowngrade}
-                  onChange={(event) => void updateSettings({ acceptHdeDowngrade: event.target.checked })}
-                />
-                <span>{t('hde.acceptDowngrade')}</span>
-              </label>
-            )}
+            <div className="hde-console__foot">
+              <p className="hde-next">{t(readyCount === 2 ? 'hde.nextReady' : 'hde.nextMissing')}</p>
+              {status.requiresUserConfirmation && (
+                <label className="hde-ack">
+                  <input
+                    type="checkbox"
+                    checked={settings.acceptHdeDowngrade}
+                    onChange={(event) => void updateSettings({ acceptHdeDowngrade: event.target.checked })}
+                  />
+                  <span>{t('hde.acceptDowngrade')}</span>
+                </label>
+              )}
+              <details className="hde-raw">
+                <summary>{t('hde.toolReport')}</summary>
+                <pre>{status.message}</pre>
+              </details>
+            </div>
           </>
         )}
-      </Card>
+      </section>
 
-      <Card title={t('hde.decide')}>
-        <div style={{ marginBottom: 12 }}>
-          <span className="field-label">{t('copy.source')}</span>
-          <PathPicker
-            value={sourcePath}
-            placeholder={t('copy.sourcePlaceholder')}
-            buttonLabel={t('copy.pickSource')}
-            onPick={() => {
-              void (async () => {
-                const picked = await window.securereel.volumes.pickPath('directory', t('copy.pickSource'))
-                if (picked.ok && picked.data !== null) { setSourcePath(picked.data); setDecision(null) }
-              })()
-            }}
-            onChange={(path) => { setSourcePath(path); setDecision(null) }}
-          />
+      <section className="hde-check" aria-label={t('hde.decide')}>
+        <header className="hde-check__head">
+          <div className="hde-check__title">
+            <span className="copy-step">02</span>
+            <div>
+              <h3>{t('hde.decide')}</h3>
+              <p>{t('hde.inspectHint')}</p>
+            </div>
+          </div>
+          <div className="hde-check__rail" aria-hidden="true">
+            <span>{t('copy.source')}</span>
+            <i>→</i>
+            <span>{t('hde.model')}</span>
+            <i>→</i>
+            <span>{t('hde.decision')}</span>
+          </div>
+        </header>
+
+        <div className="hde-check__form">
+          <div className="field hde-source-field">
+            <span className="field-label">{t('copy.source')}</span>
+            <PathPicker
+              value={sourcePath}
+              placeholder={t('copy.sourcePlaceholder')}
+              buttonLabel={t('copy.pickSource')}
+              onPick={() => {
+                void (async () => {
+                  const picked = await window.securereel.volumes.pickPath('directory', t('copy.pickSource'))
+                  if (picked.ok && picked.data !== null) {
+                    setSourcePath(picked.data)
+                    setDecision(null)
+                  }
+                })()
+              }}
+              onChange={(path) => {
+                setSourcePath(path)
+                setDecision(null)
+              }}
+            />
+          </div>
+
+          <div className="hde-model-field">
+            <span className="field-label">{t('hde.model')}</span>
+            <div className="hde-models" role="radiogroup" aria-label={t('hde.model')}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={model === 'auto'}
+                className="hde-model hde-model--auto"
+                onClick={() => chooseModel('auto')}
+              >
+                <span aria-hidden="true">◎</span>
+                {t('hde.modelAuto')}
+              </button>
+              <div className="hde-model-group">
+                <span className="hde-model-group__tag">{t('hde.vfsTag')}</span>
+                {VFS_MODELS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={model === value}
+                    className="hde-model"
+                    onClick={() => chooseModel(value)}
+                  >
+                    {MODEL_NAMES[value]}
+                  </button>
+                ))}
+              </div>
+              <div className="hde-model-group">
+                <span className="hde-model-group__tag">{t('hde.transcodeTag')}</span>
+                {TRANSCODE_MODELS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={model === value}
+                    className="hde-model"
+                    onClick={() => chooseModel(value)}
+                  >
+                    {MODEL_NAMES[value]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary hde-check__go"
+            disabled={busy}
+            onClick={() => void decide()}
+          >
+            {t('hde.decide')}
+            <span aria-hidden="true">→</span>
+          </button>
         </div>
-
-        <div style={{ marginBottom: 12 }}>
-          <span className="field-label">{t('hde.model')}</span>
-          <SelectBox<HdeCameraModel | 'auto'>
-            value={model}
-            ariaLabel={t('hde.model')}
-            options={modelOptions}
-            onChange={(next) => { setModel(next); setDecision(null) }}
-          />
-        </div>
-
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide()}>
-          {t('hde.decide')}
-        </button>
 
         {decision !== null && (
-          <div style={{ marginTop: 14 }}>
-            <div className="field-label">{t('hde.decision')}</div>
-            <Note tone={decision.canProceed ? undefined : 'danger'}>
+          <div className="hde-decision" data-ok={decision.canProceed} role="status">
+            <div className="hde-decision__mark" aria-hidden="true">
+              {decision.canProceed ? '✓' : '!'}
+            </div>
+            <div className="hde-decision__body">
+              <div className="hde-decision__top">
+                <span className="field-label">{t('hde.decision')}</span>
+                <div className="hde-decision__badges">
+                  <span className="badge">{MODEL_NAMES[decision.model]}</span>
+                  {decision.useVfs && <span className="badge info">VFS</span>}
+                  {decision.requiresTranscoder && (
+                    <span className="badge warn">{t('hde.needsTranscoder')}</span>
+                  )}
+                  {decision.degraded && <span className="badge danger">{t('hde.degraded')}</span>}
+                </div>
+              </div>
               <pre>{decision.message}</pre>
-            </Note>
-            <div className="row-actions" style={{ marginTop: 8 }}>
-              <span className="badge">{decision.model}</span>
-              {decision.useVfs && <span className="badge info">VFS</span>}
-              {decision.requiresTranscoder && (
-                <span className="badge warn">{t('hde.needsTranscoder')}</span>
-              )}
-              {decision.degraded && <span className="badge danger">{t('hde.degraded')}</span>}
             </div>
           </div>
         )}
-      </Card>
+      </section>
 
-      <details className="workbench-disclosure workbench-disclosure--panel">
-        <summary>{t('hde.compliance')}</summary>
-      <Card title={t('hde.compliance')}>
-        <pre className="faint" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0 }}>
-          {t('hde.complianceBody')}
-        </pre>
-      </Card>
+      <details className="hde-compliance">
+        <summary>
+          <span className="copy-step">03</span>
+          <span className="hde-compliance__title">{t('hde.compliance')}</span>
+          <span className="hde-compliance__more" aria-hidden="true">+</span>
+        </summary>
+        <p>{t('hde.complianceBody')}</p>
       </details>
     </div>
   )

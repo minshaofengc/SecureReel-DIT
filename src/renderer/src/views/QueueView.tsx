@@ -104,6 +104,56 @@ function SpeedSparkline({ values, label }: { values: number[]; label: string }):
 }
 
 /**
+ * 空监控页右侧的待机示意图。
+ *
+ * 只画"任务开始后这里会亮起什么"：进度条、速度曲线、四个观测位。
+ * 不写任何假数字，百分比留成破折号 —— 不是任务读数，也就不冒充读数。
+ */
+function MonitorStandbyArt(): ReactNode {
+  const { t } = useI18n()
+  return (
+    <div className="monitor-preview" aria-hidden="true">
+      <div className="monitor-preview__top">
+        <span className="monitor-preview__live">
+          <span className="dot" data-tone="run" />
+          {t('queue.previewTitle')}
+        </span>
+        <span className="monitor-preview__code">00:00</span>
+      </div>
+      <div className="monitor-preview__stage">
+        <div>
+          <span className="monitor-preview__stageLabel">{t('queue.previewStage')}</span>
+          <strong className="monitor-preview__dash">
+            —<small>%</small>
+          </strong>
+        </div>
+        <div className="monitor-preview__rings" />
+      </div>
+      <div className="monitor-preview__track">
+        <i />
+      </div>
+      <svg className="monitor-preview__wave" viewBox="0 0 420 76" preserveAspectRatio="none">
+        <path className="monitor-preview__grid" d="M0 19 H420 M0 38 H420 M0 57 H420" />
+        <path
+          className="monitor-preview__area"
+          d="M0 58 C 36 58, 40 30, 74 34 S 118 54, 152 46 S 204 18, 240 30 S 292 52, 330 38 S 380 20, 420 26 L 420 76 L 0 76 Z"
+        />
+        <path
+          className="monitor-preview__line"
+          d="M0 58 C 36 58, 40 30, 74 34 S 118 54, 152 46 S 204 18, 240 30 S 292 52, 330 38 S 380 20, 420 26"
+        />
+      </svg>
+      <div className="monitor-preview__chips">
+        <span><i>01</i>{t('queue.previewProgress')}</span>
+        <span><i>02</i>{t('queue.previewTargets')}</span>
+        <span><i>03</i>{t('queue.previewTrend')}</span>
+        <span><i>04</i>{t('queue.previewAnalysis')}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
  * 文件表的单行。
  *
  * 单独抽出来并套 `memo` 不是为了好看：一张五千条素材的卡上，中间态事件
@@ -463,6 +513,21 @@ export function QueueView(): ReactNode {
     () => (selected === null ? [] : (logs[selected.id] ?? [])),
     [logs, selected]
   )
+  /**
+   * 当前会话的设备检查入口与任务快照不叠成两块同名面板：
+   * 真正需要现场重查的状态（草稿 / 暂停 / 失败 / 有失败项 / 代理需重试）
+   * 才显示现场面板；已完成且无待重试项的任务显示创建时保存的历史证据，
+   * 不再用一句「尚未完成本次设备检查」吓人。
+   */
+  const needsLiveStorageReview =
+    selected !== null &&
+    (selected.state === 'draft' ||
+      selected.state === 'paused' ||
+      selected.state === 'failed' ||
+      selected.state === 'completed-with-errors' ||
+      (selected.state === 'completed' && (jobProgress?.proxy?.failed ?? 0) > 0))
+  const liveStorageReview =
+    needsLiveStorageReview && storageEvidenceView(storage.result, false, selected.state).reviewAvailable
 
   const act = useCallback(
     async (action: 'start' | 'pause' | 'resume' | 'cancel') => {
@@ -680,14 +745,40 @@ export function QueueView(): ReactNode {
         </aside>
 
         {/* ==================== 中：这一个在干什么 ==================== */}
-        <section className="monitor__main">
+        <section className="monitor__main" data-state={selected?.state}>
           {selected === null ? (
-            <div className="monitor__empty">
-              <span className="ops__eyebrow">{t('p0.monitorEmptyEyebrow')}</span>
-              <h2>{jobs.length === 0 ? t('queue.emptyTitle') : t('p0.monitorEmptyTitle')}</h2>
-              <p>{jobs.length === 0 ? t('queue.emptyHint') : t('p0.monitorEmptyHint')}</p>
-              <button type="button" className="btn btn-primary" onClick={() => navigate('copy')}>{t('ops.newJob')}</button>
-            </div>
+            jobs.length === 0 ? (
+              <div className="monitor__empty monitor__empty--standby">
+                <div className="monitor-standby__copy">
+                  <span className="monitor-standby__eyebrow">
+                    <span className="copy-step">01</span>
+                    {t('queue.title')}
+                  </span>
+                  <h2>{t('queue.emptyTitle')}</h2>
+                  <p>{t('queue.emptyHint')}</p>
+                  <p className="monitor-standby__hint">{t('queue.previewHint')}</p>
+                  <div className="monitor-standby__actions">
+                    <button type="button" className="btn btn-primary btn--xl" onClick={() => navigate('copy')}>
+                      {t('ops.newJob')}
+                      <span className="hero__arrow" aria-hidden="true">→</span>
+                    </button>
+                    <button type="button" className="btn btn-ghost" onClick={() => navigate('reports')}>
+                      {t('nav.reports')}
+                    </button>
+                  </div>
+                </div>
+                <div className="monitor-standby__art">
+                  <MonitorStandbyArt />
+                </div>
+              </div>
+            ) : (
+              <div className="monitor__empty">
+                <span className="ops__eyebrow">{t('p0.monitorEmptyEyebrow')}</span>
+                <h2>{t('p0.monitorEmptyTitle')}</h2>
+                <p>{t('p0.monitorEmptyHint')}</p>
+                <button type="button" className="btn btn-primary" onClick={() => navigate('copy')}>{t('ops.newJob')}</button>
+              </div>
+            )
           ) : (
             <>
               <header className="mhead">
@@ -787,7 +878,7 @@ export function QueueView(): ReactNode {
                 </div>
               </header>
 
-                    {storageEvidenceView(storage.result, false, selected.state).reviewAvailable &&
+                    {liveStorageReview &&
                       <StorageSafetyPanel result={storage.result} checking={storage.checking} error={storage.error}
                         onCheck={() => void storage.check()} acknowledged={storage.acknowledged} onAcknowledge={storage.acknowledge} disabled={busy} />}
 
@@ -995,7 +1086,7 @@ export function QueueView(): ReactNode {
                         表格在这里是"用四列去装两列的信息" —— 目标数最多 8 个，
                         但每行只有"写了多少 / 多快 / 什么状态"三件事。 */}
                     <p className="hint">{t('safety.allTargetsCount')}</p>
-                    <StorageSafetyPanel result={selected.backupSafety} historical />
+                    {!needsLiveStorageReview && <StorageSafetyPanel result={selected.backupSafety} historical />}
                     <div className="sec-h">
                       {t('queue.targets')} · {selected.targets.length}
                     </div>

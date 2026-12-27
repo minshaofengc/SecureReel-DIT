@@ -1,6 +1,6 @@
 # SecureReel DIT
 
-[English](#english) · [简体中文](#简体中文) · [Official website / 官网](https://securereel.pages.dev/) · [Download 2.0.13 / 下载](https://github.com/minshaofengc/SecureReel-DIT/releases/tag/v2.0.13)
+[English](#english) · [简体中文](#简体中文) · [Official website / 官网](https://securereel.pages.dev/) · [Download 2.0.14 / 下载](https://github.com/minshaofengc/SecureReel-DIT/releases/tag/v2.0.14)
 
 ---
 
@@ -283,7 +283,7 @@ npm run dist:mac
 
 任务数据库、结构化日志、HDE 结果与不可变报告档案保存在 Electron 的用户数据目录里
 （macOS 在 `~/Library/Application Support/` 下，Windows 在 `%APPDATA%\` 下）。
-SecureReel DIT 不上传素材与任务数据，不格式化磁盘，不删除源素材。本版（2.0.13）
+SecureReel DIT 不上传素材与任务数据，不格式化磁盘，不删除源素材。本版（2.0.14）
 不提供账号登录与云端设置同步。软件默认发送极少量匿名使用统计（随机安装 ID、版本、
 平台、每日活跃与在线秒数、启动次数，不含路径、文件名、任务内容或硬件信息），可用环境变量
 `SECUREREEL_DISABLE_USAGE=1` 或启动参数 `--disable-usage-stats` 关闭；详见官网隐私说明。
@@ -297,6 +297,15 @@ Shanfly — [minshaofengc@gmail.com](mailto:minshaofengc@gmail.com)
 
 应用代码采用 [GPL-3.0-only](LICENSE)。本项目不随包分发任何字体；随包分发的 FFmpeg/ffprobe 按 LGPL 授权（macOS 为 LGPL-2.1，Windows 为 LGPL-3.0），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
+
+### 2.0.14 HDE、母项目、任务监控、报告重做；界面全面排查
+
+- **HDE 工作流**：工具状态拆成两条路线（VFS 读取 / 官方转码），显示已挂载卷、转码器路径与版本、原始探测说明；来源检查改为机型芯片与内联决策卡；缺少任一官方工具时都显示降级确认。
+- **母项目**：左侧项目卡匣 + 右侧封面与概况，新建/重命名就地完成，项目字段自动保存，名下任务直接显示进度并可点进监控。
+- **任务监控**：空状态是待机监视台；运行/完成任务用大号百分比、指标格、编号阶段条与目标卡片。已完成且无待重试项的任务显示当时保存的存储证据，不再重复出现「尚未完成本次设备检查」。
+- **报告档案**：主题改成三张可点卡片；左侧修订时间线，右侧 R 编号报告单（打开 / 定位按钮、四格指标、逐目标结果）；交付结论与存储证据放在报告单下面。
+- **工作台**：「新建拷卡」移到大标题「准备下一张卡。」下方；右侧保留送片示意；没有历史任务时显示四个起步入口，1320×880 仍一屏排下。
+- **界面修复**：拷贝页底部「创建并开始 / 仅创建任务」在昼/夜两套主题下的可用与禁用配色重做，`⌘↵` 键帽清晰；去掉卡片外多套的描边、顶线和左侧压条；macOS 红绿灯略微上移；英文与 1040×680 窗口无横向溢出。
 
 ### 2.0.13 界面收尾：纯色昼/夜、文案瘦身、法语
 

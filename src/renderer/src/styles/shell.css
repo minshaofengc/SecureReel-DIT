@@ -65,9 +65,9 @@
 /*
  * macOS：顶栏左侧让出系统红绿灯区。
  *
- * `trafficLightPosition.x = 14`（见 main/index.ts），三个按钮各约 12px、间距约 8px，
- * 红绿灯整体占据约 x=14 → x=66。而顶栏默认 `padding: 0 12px`，品牌从 x=12 起，
- * 正好被三个圆点压住。留到 84px（红绿灯右缘 66 + 约 18px 呼吸）与
+ * `trafficLightPosition.x = 16`（见 main/index.ts），三个按钮各约 12px、间距约 8px，
+ * 红绿灯整体占据约 x=16 → x=68。而顶栏默认 `padding: 0 12px`，品牌从 x=12 起，
+ * 正好被三个圆点压住。留到 84px（红绿灯右缘 68 + 约 16px 呼吸）与
  * macOS 原生 / VS Code / Linear 等把窗口控件与内容左缘拉开的做法一致。
  *
  * 整条顶栏是拖拽区（-webkit-app-region: drag），红绿灯区本不放可点元素，
