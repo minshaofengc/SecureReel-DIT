@@ -5,7 +5,7 @@
  * 暴露面刻意收得很窄：每个方法都对应一个明确的主进程处理器，
  * 不存在"传入任意通道名"这种万能入口。
  */
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC } from '@shared/ipc'
 import type { CreateJobRequest, SecureReelApi } from '@shared/ipc'
 
@@ -53,7 +53,11 @@ const api: SecureReelApi = {
     scan: (path) => invoke(IPC.volumesScan, { path }),
     usage: (paths) => invoke(IPC.volumesUsage, { paths, requiredBytes: null }),
     eject: (path) => invoke(IPC.volumesEject, { path }),
-    pickPath: (kind, title) => invoke(IPC.pathPick, { kind, title })
+    pickPath: (kind, title) => invoke(IPC.pathPick, { kind, title }),
+    kind: (path) => invoke(IPC.volumesKind, { path })
+  },
+  files: {
+    pathForFile: (file) => webUtils.getPathForFile(file)
   },
   jobs: {
     preflight: (request) => invoke(IPC.jobPreflight, request),

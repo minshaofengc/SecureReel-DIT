@@ -8,7 +8,7 @@
  */
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import type { AppInfo, DataLocationCategory, DataLocationStatus, EncodersInfo } from '@shared/ipc'
 import type { UpdateCheckResult } from '@shared/update'
@@ -255,6 +255,17 @@ export function registerIpcHandlers(services: Services): void {
   register(IPC.volumesScan, async (payload) => {
     const { path } = parseOrThrow<{ path: string }>(reportPathSchema, payload)
     return scanSource(path)
+  })
+
+  // 拖入的路径是文件还是文件夹：只有文件夹能当来源或目标盘。
+  register<'directory' | 'file' | 'missing'>(IPC.volumesKind, async (payload) => {
+    const { path } = parseOrThrow<{ path: string }>(reportPathSchema, payload)
+    try {
+      const info = await stat(path)
+      return info.isDirectory() ? 'directory' : info.isFile() ? 'file' : 'missing'
+    } catch {
+      return 'missing'
+    }
   })
 
   register(IPC.volumesUsage, async (payload) => {

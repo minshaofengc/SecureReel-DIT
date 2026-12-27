@@ -73,7 +73,17 @@ export function MobileCompanionSettings(): ReactNode {
   }
   const activeSetup = setup !== null && setup.expiresAt > now && status?.running
   return (
-    <Card title={t('companion.title')}>
+    <Card
+      title={t('companion.title')}
+      hint={
+        status === null
+          ? t('companion.statusUnknown')
+          : status.running
+            ? t('companion.on')
+            : t('companion.off')
+      }
+      collapsible
+    >
       <div className="companion-overview" role="status" aria-live="polite">
         <div className="companion-overview__identity">
           <span className="field-label">{t('companion.thisComputer')}</span>

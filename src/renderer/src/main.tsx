@@ -20,6 +20,10 @@ import './styles/operations.css'
  * 必须保持在最后 —— 它覆盖前五份文件里的基础规则。
  */
 import './styles/polish.css'
+/*
+ * 2.0.14「暗房」视觉层：暖炭 + 琥珀、一号大字、一行导航。必须排最后。
+ */
+import './styles/redesign.css'
 
 const container = document.getElementById('root')
 if (container === null) {

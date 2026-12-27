@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type ReactNode
+} from 'react'
 import type {
   DriveUsage,
   CopyJob,
@@ -32,7 +40,6 @@ import {
 import {
   Card,
   Field,
-  LeadBlock,
   Note,
   PageHead,
   PathPicker,
@@ -514,35 +521,107 @@ export function CopyView(): ReactNode {
     }
   }, [pushToast, refreshUsage, invalidateStorage, setSourceScan])
 
+  /**
+   * 把某个文件夹设为来源：更新路径、没填任务名时用文件夹名、立刻开始扫描。
+   * 选择对话框与拖入共用这一条。
+   */
+  const applySourceDir = useCallback(
+    async (path: string) => {
+      changeSourcePath(path)
+      if (jobName.trim() === '') {
+        const derived = lastPathSegment(path)
+        if (derived !== null) setJobName(derived)
+      }
+      await scanSourcePath(path)
+    },
+    [changeSourcePath, jobName, scanSourcePath, setJobName]
+  )
+
   const pickSource = useCallback(async () => {
     const picked = await window.securereel.volumes.pickPath('directory', t('copy.pickSource'))
     if (!picked.ok || picked.data === null) return
-    const path = picked.data
-    changeSourcePath(path)
-    if (jobName.trim() === '') {
-      const derived = lastPathSegment(path)
-      if (derived !== null) setJobName(derived)
-    }
-    await scanSourcePath(path)
-  }, [changeSourcePath, jobName, scanSourcePath, t, setJobName])
+    await applySourceDir(picked.data)
+  }, [applySourceDir, t])
+
+  /** 批量加目标盘（对话框选一个，或拖入多个文件夹）；重复与上限沿用同一套提示。 */
+  const addTargetPaths = useCallback(
+    async (paths: string[]) => {
+      const next = [...targets]
+      let added = 0
+      for (const path of paths) {
+        if (next.includes(path)) {
+          pushToast('warn', t('copy.targetDuplicate'))
+          continue
+        }
+        if (next.length >= 8) {
+          pushToast('warn', t('copy.targetLimit', { count: 8 }))
+          break
+        }
+        next.push(path)
+        added += 1
+      }
+      if (added === 0) return
+      targetsRef.current = next
+      setTargets(next)
+      await refreshUsage(next, requiredBytes)
+    },
+    [pushToast, refreshUsage, requiredBytes, t, targets, setTargets]
+  )
 
   const addTarget = useCallback(async () => {
     const picked = await window.securereel.volumes.pickPath('directory', t('copy.pickTargetTitle'))
     if (!picked.ok || picked.data === null) return
-    const path = picked.data
-    if (targets.includes(path)) {
-      pushToast('warn', t('copy.targetDuplicate'))
-      return
-    }
-    if (targets.length >= 8) {
-      pushToast('warn', t('copy.targetLimit', { count: 8 }))
-      return
-    }
-    const next = [...targets, path]
-    targetsRef.current = next
-    setTargets(next)
-    await refreshUsage(next, requiredBytes)
-  }, [pushToast, refreshUsage, requiredBytes, t, targets, setTargets])
+    await addTargetPaths([picked.data])
+  }, [addTargetPaths, t])
+
+  /*
+   * 文件夹拖入（2.0.16）。
+   * 拖到 01 面板 = 设为来源；拖到 02 面板 = 追加目标盘（可一次多个）。
+   * 只接受文件夹：文件/图片之类拖进来会明确提示，不做静默忽略。
+   * 路径由预加载脚本的 webUtils.getPathForFile 取得，再回主进程确认是不是目录。
+   */
+  const [dragZone, setDragZone] = useState<'source' | 'targets' | null>(null)
+  const dropHandlers = useCallback(
+    (zone: 'source' | 'targets') => ({
+      onDragOver: (event: ReactDragEvent<HTMLElement>): void => {
+        if (busy || pendingJobId !== null) return
+        if (!Array.from(event.dataTransfer.types).includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        if (dragZone !== zone) setDragZone(zone)
+      },
+      onDragLeave: (event: ReactDragEvent<HTMLElement>): void => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+        setDragZone((current) => (current === zone ? null : current))
+      },
+      onDrop: (event: ReactDragEvent<HTMLElement>): void => {
+        event.preventDefault()
+        setDragZone(null)
+        if (busy || pendingJobId !== null) return
+        const files = Array.from(event.dataTransfer.files)
+        if (files.length === 0) return
+        void (async () => {
+          const dirs: string[] = []
+          let skipped = 0
+          for (const file of files) {
+            const path = window.securereel.files.pathForFile(file)
+            if (path === '') {
+              skipped += 1
+              continue
+            }
+            const kind = await window.securereel.volumes.kind(path)
+            if (kind.ok && kind.data === 'directory') dirs.push(path)
+            else skipped += 1
+          }
+          if (skipped > 0) pushToast('warn', t('copy.dropFolderOnly'))
+          if (dirs.length === 0) return
+          if (zone === 'source') await applySourceDir(dirs[0]!)
+          else await addTargetPaths(dirs)
+        })()
+      }
+    }),
+    [addTargetPaths, applySourceDir, busy, dragZone, pendingJobId, pushToast, t]
+  )
 
   const removeTarget = useCallback(
     async (path: string) => {
@@ -745,6 +824,22 @@ export function CopyView(): ReactNode {
   ]
   const canSubmit = !busy && !scanning && !usageChecking && blockingReasons.length === 0
 
+  /*
+   * ⌘/Ctrl+Enter =「创建并开始」。
+   * 与底部主按钮同一道门：busy / 正在扫描 / 有阻断项时直接忽略（按钮此时本来就是灰的）。
+   * 焦点在输入框里也生效 —— 现场填完最后一项不用把手挪到鼠标上。
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey) return
+      if (busy || (!canSubmit && pendingJobId === null)) return
+      event.preventDefault()
+      void submit(true)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [busy, canSubmit, pendingJobId, submit])
+
   // Switching copy/verify changes what the target check means. Old evidence
   // cannot become green merely because a user toggled the mode.
   useEffect(() => {
@@ -850,25 +945,69 @@ export function CopyView(): ReactNode {
        * 把来源提到最前面并给足视觉权重（近黑反色 + 电光绿编号），
        * 页面一打开就知道从哪儿下手。
        */}
-      <div className="copy-workbench">
-        <LeadBlock step={1} title={t('copy.source')}>
-          <Field label={t('copy.jobName')}>
-            <input
-              className="input"
-              value={jobName}
-              placeholder={t('copy.jobNamePlaceholder')}
-              onChange={(event) => setJobName(event.target.value)}
-              disabled={pendingJobId !== null || busy}
-            />
-          </Field>
-          <PathPicker
-            value={sourcePath}
-            placeholder={t('copy.sourcePlaceholder')}
-            buttonLabel={t('copy.pickSource')}
-            onPick={() => void pickSource()}
-            onChange={changeSourcePath}
-            disabled={scanning || busy || pendingJobId !== null}
+      {/* 任务名称独立在 01 / 02 之上，不隶属于来源面板 */}
+      <div className="copy-name">
+        <label className="copy-name__field">
+          <span className="copy-field__label">{t('copy.jobName')}</span>
+          <input
+            className="input copy-name__input"
+            value={jobName}
+            placeholder={t('copy.jobNamePlaceholder')}
+            onChange={(event) => setJobName(event.target.value)}
+            disabled={pendingJobId !== null || busy}
           />
+        </label>
+      </div>
+
+      <div className="copy-stage">
+        <section
+          className={
+            dragZone === 'source'
+              ? 'copy-panel copy-panel--source is-dragover'
+              : 'copy-panel copy-panel--source'
+          }
+          {...dropHandlers('source')}
+        >
+          <header className="copy-panel__head">
+            <span className="copy-step">01</span>
+            <h3>{t('copy.source')}</h3>
+            <button
+              type="button"
+              className="btn btn-sm copy-add-target"
+              onClick={() => void pickSource()}
+              disabled={scanning || busy || pendingJobId !== null}
+            >
+              {t('copy.pickSource')}
+            </button>
+          </header>
+          {sourcePath.trim() === '' ? (
+            <button
+              type="button"
+              className="copy-target-empty"
+              onClick={() => void pickSource()}
+              disabled={scanning || busy || pendingJobId !== null}
+            >
+              <span className="copy-target-empty__plus" aria-hidden="true">+</span>
+              <strong>{t('copy.pickSourceBox')}</strong>
+              <small>{t('copy.sourcePlaceholder')}</small>
+            </button>
+          ) : (
+            <div className="copy-pick">
+              <PathPicker
+                value={sourcePath}
+                placeholder={t('copy.sourcePlaceholder')}
+                buttonLabel={t('copy.pickSource')}
+                onPick={() => void pickSource()}
+                onChange={changeSourcePath}
+                disabled={scanning || busy || pendingJobId !== null}
+              />
+            </div>
+          )}
+          {dragZone === 'source' && (
+            <div className="copy-drop-hint" aria-hidden="true">
+              {t('copy.dropSource')}
+            </div>
+          )}
 
           {scanning && <Note>{t('copy.scanning')}</Note>}
           {sourcePath.trim() !== '' && !sourceScanned && !scanning && (
@@ -883,20 +1022,20 @@ export function CopyView(): ReactNode {
 
           {scan !== null && (
             <>
-              <div className="grid-2" style={{ marginTop: 14 }}>
-                <div>
-                  <div className="field-label">{t('copy.fileCount')}</div>
-                  <div className="scanStat">{scan.fileCount}</div>
+              <div className="copy-stats">
+                <div className="copy-stat">
+                  <span>{t('copy.fileCount')}</span>
+                  <strong>{scan.fileCount}</strong>
                 </div>
-                <div>
-                  <div className="field-label">{t('copy.totalSize')}</div>
-                  <div className="scanStat">{humanBytes(scan.totalBytes)}</div>
+                <div className="copy-stat">
+                  <span>{t('copy.totalSize')}</span>
+                  <strong>{humanBytes(scan.totalBytes)}</strong>
                 </div>
-                <div>
-                  <div className="field-label">{t('copy.kind')}</div>
-                  <div>
+                <div className="copy-stat">
+                  <span>{t('copy.kind')}</span>
+                  <strong>
                     <span className="badge accent">{t(KIND_LABEL[scan.kind] as never)}</span>
-                  </div>
+                  </strong>
                 </div>
               </div>
 
@@ -942,24 +1081,42 @@ export function CopyView(): ReactNode {
               )}
             </>
           )}
-        </LeadBlock>
-        <div className="copy-flow-arrow" aria-hidden="true">→</div>
-        <Card
-          title={t('copy.targets')}
-          hint={`${targets.length} / 8`}
-          actions={
+        </section>
+        <div className="copy-connector" aria-hidden="true">
+          <span>→</span>
+        </div>
+        <section
+          className={
+            dragZone === 'targets'
+              ? 'copy-panel copy-panel--targets is-dragover'
+              : 'copy-panel copy-panel--targets'
+          }
+          {...dropHandlers('targets')}
+        >
+          <header className="copy-panel__head">
+            <span className="copy-step">02</span>
+            <h3>{t('copy.targets')}</h3>
+            <span className="copy-panel__count">{targets.length} / 8</span>
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm copy-add-target"
               onClick={() => void addTarget()}
               disabled={busy || pendingJobId !== null}
             >
               + {t('copy.addTarget')}
             </button>
-          }
-        >
+          </header>
           {targets.length === 0 ? (
-            <div className="faint">{t('copy.noTarget')}</div>
+            <button
+              type="button"
+              className="copy-target-empty"
+              onClick={() => void addTarget()}
+              disabled={busy || pendingJobId !== null}
+            >
+              <span className="copy-target-empty__plus" aria-hidden="true">+</span>
+              <strong>{t('copy.addTarget')}</strong>
+              <small>{t('copy.noTarget')}</small>
+            </button>
           ) : (
             <div className="target-list">
               {targets.map((path, index) => {
@@ -994,10 +1151,10 @@ export function CopyView(): ReactNode {
           )}
 
           {requiredBytes !== null && targets.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div className="field-label">
-                {t('copy.required')} {humanBytes(requiredBytes)}
-              </div>
+            <div className="copy-required">
+              <span>
+                {t('copy.required')} <b>{humanBytes(requiredBytes)}</b>
+              </span>
               {insufficient.length > 0 && (
                 <Note tone="danger">
                   {t('copy.insufficientNotice', { count: insufficient.length })}
@@ -1005,12 +1162,20 @@ export function CopyView(): ReactNode {
               )}
             </div>
           )}
-        </Card>
+          {dragZone === 'targets' && (
+            <div className="copy-drop-hint" aria-hidden="true">
+              {t('copy.dropTargets')}
+            </div>
+          )}
+        </section>
       </div>
 
       <section className="preflight" aria-label={t('p0.preflightTitle')}>
         <div className="preflight__head">
-          <span>{t('p0.preflightTitle')}</span>
+          <span className="preflight__title">
+            <span className="copy-step">03</span>
+            {t('p0.preflightTitle')}
+          </span>
           <span className="preflight__mode">{verifyOnlyMode ? t('queue.mode.verify') : t('p0.copyMode')}</span>
         </div>
         <div className="preflight__flow">
@@ -1431,9 +1596,15 @@ export function CopyView(): ReactNode {
           type="button"
           className="btn btn--xl"
           disabled={busy || (!canSubmit && pendingJobId === null)}
+          title={t('copy.shortcutTitle', {
+            keys: appInfo?.platform === 'win32' ? 'Ctrl+Enter' : '⌘↵'
+          })}
           onClick={() => void submit(true)}
         >
           {pendingJobId === null ? t('copy.createAndStart') : t('p0.retryExistingStart')}
+          {pendingJobId === null && (
+            <kbd className="kbd">{appInfo?.platform === 'win32' ? 'Ctrl+Enter' : '⌘↵'}</kbd>
+          )}
         </button>
         <button
           type="button"

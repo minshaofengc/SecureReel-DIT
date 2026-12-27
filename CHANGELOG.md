@@ -1,5 +1,26 @@
 # 更新日志
 
+## 2.0.13 — Interface finish: pure light/dark redesign, shorter copy, French
+
+- **New visual direction.** Pure greyscale day and night themes: near-black graphite with off-white type and a white primary action at night; clean white/light-grey with near-black type and a black primary action by day. No tinted backgrounds or coloured brand accent.
+- **One-row navigation.** Brand + six pages (Workbench, Offload, HDE, Parent projects, Monitor, Reports) in the top bar; the two-level segment/sub-tab bar is gone. Layout menu, settings and help stay on the right.
+- **Bigger voice, fewer captions.** Page titles are 34px, card titles 16px normal case, field labels 13px; the 10px uppercase section labels, eyebrow lines and decorative captions are gone. The Workbench is rebuilt around one large state headline (idle / running / issue) with recent jobs and volumes beside it.
+- **Copy diet (zh + en), rewritten with the qu-ai-wei / humanizer skills.** About 140 visible strings were shortened or rewritten: page subtitles removed on Reports, Parent projects, HDE and Help; settings, safety, proxy, frame and help texts cut to what a person on set needs; no more “本软件…” boilerplate in everyday fields.
+- **Details.** Empty panels, help cards, settings folds, inputs, segmented controls and badges restyled to the new scale; pill status badges; queue empty panel simplified; copy-page preflight panel rounded and aligned.
+- **French.** Settings → Language now offers Français. Navigation, Workbench, Offload, Settings, Monitor, Reports, Parent projects, HDE, Help, states and the common engine messages (job lifecycle, eject, shutdown, report) are translated; uncommon engine error strings fall back to English. Durations use French units.
+
+- **Copy that tells the truth everywhere:** directory pickers in Settings say “Choose folder…” / “Choose file…” instead of “Choose source”; the help page renders inline bold text instead of leaking `**`; the empty parent-project hint no longer repeats itself; the parent-project count reads “N parent projects”.
+- **Empty states brought up to the same standard:** monitor, report archive and parent projects now use the same quiet panel with eyebrow, title, guidance and one primary action (plus the faint crosshair ornament) as the workbench, replacing bare boxes and stray divider lines.
+- **One primary action per screen:** the workbench header button steps back to a secondary button while idle and only becomes primary when a job is running; the project picker shows a single empty panel with a “New parent project” action instead of two empty cards.
+- **Stable layout:** the secondary tab row stays 34px tall on every page (monitor, deliver, settings and help show a static page name), so switching stages no longer makes the content jump.
+- **Calmer Settings:** frequently used cards stay open; proxy media, first-frame extraction, local data, external tools, About & updates and mobile LAN companion are collapsible rows; number inputs shrink to 132px; data locations show middle-ellipsised paths with a copy button.
+- **Readable paths:** folder paths keep their last two segments visible and reveal the full path on hover; storage-risk bullets name targets as “A · label” instead of repeating long /Volumes paths four times; the narrow monitor sidebar stacks field labels above values.
+- **Layout menu:** the three unlabelled view icons are replaced by one labelled “Layout: Cards ▾” menu with a one-line description per mode, check mark on the current mode and full keyboard support (arrows, Home/End, Esc, click outside).
+- **Keyboard shortcuts:** ⌘/Ctrl+1/2/3 jumps to Create / Monitor / Deliver, ⌘/Ctrl+, opens Settings, ⌘/Ctrl+Enter on the Offload page creates and starts (shown as a key hint on the button and listed on the Help page).
+- **Motion tuned for repeat use:** page transitions 300→200 ms, row entrance 320→220 ms and stagger capped at 80 ms; reduced-motion fallback unchanged.
+- **Mobile (Android) visual alignment:** the mobile palette now follows the desktop neutral tokens (accent, radii, text, status colours); the workbench context card is a neutral surface with a status dot instead of a solid accent block; project cards use one primary action plus a side-by-side Edit / Copy row.
+- **Website:** product screenshots for both languages replaced with the current 2.0.13 interface (demo data), cache version bumped to 213-1.
+
 ## 2.0.12 — Accounts disabled, safety and reliability fixes
 
 - **Disable account sign-in and settings sync.** Removed the top-bar sign-in entry, account panel, account IPC channels, preload API and startup account service. The website's account endpoints now return `410 Gone` (historical D1 data is kept, not deleted); no account or sync requests are sent by the client.

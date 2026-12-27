@@ -4,6 +4,7 @@ import { humanBytes } from '@shared/format'
 import { storageEvidenceView } from '../state/storage-evidence'
 import { useI18n } from '../i18n'
 import { HintIcon } from './HintIcon'
+import { PathText } from './ui'
 
 export function StorageSafetyPanel({ result, checking = false, error, onCheck, acknowledged = false, onAcknowledge, disabled = false, historical = false }: {
   result?: TargetPreflightResult | null
@@ -17,6 +18,19 @@ export function StorageSafetyPanel({ result, checking = false, error, onCheck, a
 }): ReactNode {
   const { t } = useI18n()
   const evidence = storageEvidenceView(result, historical)
+  /*
+   * 风险条目里再列一遍完整路径时，同一串 /Volumes/… 会在卡片里重复四次。
+   * 上面「容量组」已经列过完整路径，这里改写成「A · 盘名」的短称呼 ——
+   * 一眼看出是哪几个目标，完整路径仍留在 title 里。
+   */
+  const targetLabel = (path: string): string => {
+    if (result == null) return path
+    if (result.source.path === path) return `${t('ops.source')} · ${result.source.label}`
+    const index = result.targets.findIndex((identity) => identity.path === path)
+    return index >= 0
+      ? `${String.fromCharCode(65 + index)} · ${result.targets[index]!.label}`
+      : path
+  }
   return (
     <section className="storage-safety" aria-label={t('safety.title')} aria-busy={checking}>
       <div className="storage-safety__head">
@@ -43,7 +57,7 @@ export function StorageSafetyPanel({ result, checking = false, error, onCheck, a
           {result.groups.map((group, index) => <div key={group.id} className="storage-safety__group" data-state={group.sufficient === false ? 'insufficient' : 'measured'}>
             <strong>{t('safety.pool', { count: index + 1 })}</strong>
             <span>{t('safety.aggregate')}: <b>{humanBytes(group.requiredBytes)}</b> · {t('copy.free')}: <b>{group.availableBytes === null ? t('p0.capacityUnknown') : humanBytes(group.availableBytes)}</b></span>
-            {group.paths.map((path) => <code key={path} title={path}>{path}</code>)}
+            {group.paths.map((path) => <code key={path} title={path}><PathText path={path} /></code>)}
           </div>)}
         </div>
         <details className="workbench-disclosure">
@@ -58,7 +72,7 @@ export function StorageSafetyPanel({ result, checking = false, error, onCheck, a
         {result.risks.length > 0 && <ul className="storage-safety__risks">
           {result.risks.map((risk, index) => <li key={index}>
             <strong>{t(`safety.risk.${risk.code}`)}</strong>
-            {risk.paths.map((path) => <code key={path}>{path}</code>)}
+            {risk.paths.map((path) => <code key={path} title={path}>{targetLabel(path)}</code>)}
           </li>)}
         </ul>}
         {result.blockingReasons.length > 0 && <div className="preflight__block" role="alert">

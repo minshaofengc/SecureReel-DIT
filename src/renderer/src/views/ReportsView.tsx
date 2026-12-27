@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { CopyJob, ReportRevision, ReportTheme } from '@shared/types'
 import { isJobLive, REPORT_THEMES } from '@shared/types'
 import { humanBytes, humanDuration } from '@shared/format'
-import { Card, Empty, Field, Note, PageHead } from '../components/ui'
+import { Card, Field, Note, PageHead, PathText } from '../components/ui'
 import { SelectBox, type ComboGroup, type ComboOption } from '../components/ComboBox'
 import { PAGE_INDEX } from '../nav'
 import { unwrap, useAppState } from '../state/AppState'
@@ -167,7 +167,6 @@ export function ReportsView(): ReactNode {
         index={PAGE_INDEX.reports}
         kicker={t('nav.reports')}
         title={t('reports.title')}
-        subtitle={t('reports.subtitle')}
       />
 
       <Card>
@@ -257,7 +256,9 @@ export function ReportsView(): ReactNode {
                   target.filesCopied === summary.totalFiles
                 return (
                   <div key={target.targetId} className="delivery-conclusion__row">
-                    <span title={target.path}>{target.label} · {target.path}</span>
+                    <span title={target.path}>
+                      {target.label} · <PathText path={target.path} />
+                    </span>
                     <strong className={passed ? 'delivery-conclusion__success' : 'delivery-conclusion__failure'}>
                       {passed ? t('p0.targetVerified') :
                         target.filesFailed > 0
@@ -274,6 +275,13 @@ export function ReportsView(): ReactNode {
           </section>
         )
       })()}
+      {jobId === null || list.length === 0 ? (
+        <section className="empty-panel" aria-label={t('reports.title')}>
+          <span className="ops__eyebrow">{t('reports.title')}</span>
+          <h2>{jobId === null ? t('reports.noJobTitle') : t('reports.noRevisionsTitle')}</h2>
+          <p>{jobId === null ? t('reports.noJobHint') : t('reports.empty')}</p>
+        </section>
+      ) : (
       <div className="delivery-workbench">
         <aside className="delivery-revisions" aria-label={t('reports.revision')}>
           <div className="pane-h">
@@ -298,12 +306,7 @@ export function ReportsView(): ReactNode {
           ))}
         </aside>
         <section className="delivery-detail">
-          {jobId === null ? (
-            <Empty>{t('reports.selectJob')}</Empty>
-          ) : list.length === 0 ? (
-            <Empty>{t('reports.empty')}</Empty>
-          ) : (
-            (selectedRevision === undefined ? [] : [selectedRevision]).map((revision) => (
+          {(selectedRevision === undefined ? [] : [selectedRevision]).map((revision) => (
               <Card
                 key={`${revision.jobId}-${revision.revision}`}
                 title={`${t('reports.revision')} ${revision.revision}`}
@@ -392,7 +395,9 @@ export function ReportsView(): ReactNode {
                           <tr key={target.targetId}>
                             <td>
                               <div>{target.label}</div>
-                              <div className="mono faint">{target.path}</div>
+                              <div className="mono faint">
+                                <PathText path={target.path} />
+                              </div>
                             </td>
                             <td className="num">{target.filesCopied}</td>
                             <td className={`num${target.filesFailed > 0 ? ' danger' : ''}`}>
@@ -427,13 +432,13 @@ export function ReportsView(): ReactNode {
                   </div>
                 )}
                 <div className="mono faint" style={{ marginTop: 10 }}>
-                  {revision.dir}
+                  <PathText path={revision.dir} />
                 </div>
               </Card>
-            ))
-          )}
+            ))}
         </section>
       </div>
+      )}
     </div>
   )
 }

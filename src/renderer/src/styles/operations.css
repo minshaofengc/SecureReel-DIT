@@ -376,24 +376,9 @@
   align-items:flex-start;
   justify-content:flex-start;
 }
-.monitor--no-jobs .monitor__empty {
-  width:100%;max-width:720px;min-height:240px;
-  display:flex;align-items:flex-start;justify-content:center;
-  flex-direction:column; gap:14px;
-  border-top:2px solid var(--hard-line);
-  border-bottom:1px solid var(--line-soft);
-  padding:28px 0;
-  text-align:left;
-}
-.monitor--no-jobs .monitor__empty h2 {
-  margin:0;color:var(--text);font-size:22px;font-weight:550;
-}
-.monitor--no-jobs .monitor__empty p {
-  color:var(--text-muted);margin:0 0 5px;max-width:460px;
-  line-height:1.55;font-size:12px;
-}
-.monitor--no-jobs .monitor__list .monitor__empty .btn {display:none;}
-.monitor--no-jobs .monitor__list .monitor__empty {padding:18px 13px;display:block;}
+/* 空场面板的完整样式在 polish.css（.empty-panel 同款：面板底、收口边框、准星留白）。 */
+.monitor--no-jobs .monitor__list-empty { padding: 18px 13px; }
+.monitor--no-jobs .monitor__list-empty p { margin: 0; }
 .monitor-issue {
   display:flex;align-items:center;gap:12px;flex-wrap:wrap;
   border:1px solid var(--line-soft);border-left:3px solid var(--danger);

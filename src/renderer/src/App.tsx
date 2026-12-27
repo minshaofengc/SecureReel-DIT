@@ -14,7 +14,11 @@ import { HelpView } from './views/HelpView'
 import { NavIcon } from './components/NavIcon'
 import { UpdateBanner } from './components/UpdateBanner'
 import { ViewSwitch, type ViewMode } from './components/ViewSwitch'
-import { PAGE_ICON, SEGMENTS, TOOL_PAGES, segmentOf, type Page } from './nav'
+import { BrandMark } from './components/BrandMark'
+import { PAGE_ICON, TOOL_PAGES, type Page } from './nav'
+
+/** 顶栏里直接可点的页面，顺序 = 一天的活：建任务 → 盯监控 → 交报告。 */
+const NAV_PAGES: Page[] = ['home', 'copy', 'hde', 'project', 'queue', 'reports']
 
 /**
  * 视图模式。它是**界面偏好**，走 kv 不走 Settings
@@ -68,6 +72,30 @@ function Shell(): ReactNode {
     }
   }, [])
 
+  /*
+   * 全局快捷键（帮助页「键盘快捷键」一张卡里列出的就是这几条）：
+   *   ⌘/Ctrl+1 / 2 / 3 —— 切到 建任务 / 监控 / 交付 三个阶段的首页
+   *   ⌘/Ctrl+,         —— 打开设置
+   * 拷贝页的 ⌘/Ctrl+↵（创建并开始）由 CopyView 自己监听：它要知道按钮能不能点。
+   * 事件挂在 window 上、component 卸载即移除；不依赖主进程菜单。
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+      if (event.key === '1' || event.key === '2' || event.key === '3') {
+        event.preventDefault()
+        navigate(event.key === '1' ? 'home' : event.key === '2' ? 'queue' : 'reports')
+        return
+      }
+      if (event.key === ',') {
+        event.preventDefault()
+        navigate('settings')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [navigate])
+
   const changeView = (next: ViewMode): void => {
     setViewMode(next)
     void window.securereel.kv.set(VIEW_MODE_KEY, next).catch(() => undefined)
@@ -95,39 +123,32 @@ function Shell(): ReactNode {
   const runningCount = jobs.filter((job) => job.state === 'running' || job.state === 'queued').length
   const showRecovery = recovered.length > 0 && page !== 'queue'
 
-  const currentSegment = segmentOf(page)
-  const tabs = SEGMENTS.find((item) => item.segment === currentSegment)?.pages ?? []
-
   return (
     <div className="shell" data-view={viewMode}>
+      {/*
+       * 顶栏（2.0.14）：一行放完。品牌 + 六个落地页 + 版式 / 设置 / 帮助。
+       * 之前分两行（三段 + 段内子标签），切段时高一行矮一行，还多一层要记；
+       * 现在每个页面都直接点得到。
+       */}
       <header className="topbar">
         <div className="topbar__brand">
-          {/*
-           * 顶栏品牌：只留软件名，不放图标。
-           *
-           * 2026-10-11 曾放过手绘「胶片盘」，又改回软件图标（绿底 #3D7A58）——
-           * boss 明确表示不想要那个绿色图标。顶栏这一格本来就窄，纯文字最干净，
-           * 也与 macOS 上「窗口左缘直接是标题」的观感一致。
-           * 真正的图标仍保留在 Dock / 安装包里（build/icon.svg），不在这里重复。
-           */}
-          <span className="topbar__name">{t('app.name')}</span>
+          <BrandMark />
+          <span className="topbar__name">
+            SecureReel <em>DIT</em>
+          </span>
         </div>
 
-        <nav className="segs" aria-label={t('seg.label')}>
-          {SEGMENTS.map((item) => (
+        <nav className="navtabs" aria-label={t('seg.label')}>
+          {NAV_PAGES.map((item) => (
             <button
-              key={item.segment}
+              key={item}
               type="button"
-              className="seg"
-              data-segment={item.segment}
-              data-page={item.pages[0]}
-              aria-current={currentSegment === item.segment ? 'page' : undefined}
-              onClick={() => navigate(item.pages[0] as Page)}
+              className="navtab"
+              data-page={item}
+              aria-current={page === item ? 'page' : undefined}
+              onClick={() => navigate(item)}
             >
-              <span className="seg__label">{t(`seg.${item.segment}` as never)}</span>
-              {item.segment === 'monitor' && runningCount > 0 && (
-                <span className="seg__badge">{runningCount}</span>
-              )}
+              {t(`nav.${item}` as never)}
             </button>
           ))}
         </nav>
@@ -160,27 +181,6 @@ function Shell(): ReactNode {
       </header>
 
       {/*
-       * 段内子标签。只有一个页面的段（监控 / 交付）不渲染这一行 ——
-       * 一个只有一项的标签栏纯属占地方。
-       */}
-      {tabs.length > 1 && (
-        <div className="subtabs">
-          {tabs.map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              className="subtab"
-              data-page={tab}
-              aria-current={page === tab ? 'page' : undefined}
-              onClick={() => navigate(tab)}
-            >
-              {t(`nav.${tab}` as never)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/*
        * 新版本提示。只在主进程判定"该提醒"时出现（7 天一次），
        * 关掉「自动检查更新」后这里完全不发请求。
        */}
@@ -209,10 +209,8 @@ function Shell(): ReactNode {
       </main>
 
       {/*
-       * 右下角停靠区。
-       *
-       * 视图切换器**常驻**，临时提示叠在它上方 —— 合成一个 flex 列之后，
-       * 两者永远不会互相盖住。
+       * 右下角停靠区：恢复提示与临时 Toast 叠成一列。
+       * （视图切换器已于 2026-12-27 收进顶栏的「版式」菜单，不再占这里。）
        */}
       <div className="dock">
         {showRecovery && (

@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { SourceDrive } from '@shared/types'
 import { humanBytes, humanDuration, humanRate } from '@shared/format'
@@ -6,12 +5,16 @@ import { unwrap, useAppState } from '../state/AppState'
 import { useNav } from '../state/NavState'
 import { useI18n } from '../i18n'
 import { JobStateBadge, Progress } from '../components/ui'
+import { HintIcon } from '../components/HintIcon'
 import { destinationOutcome, classifyJobIssue } from '@shared/target-verification'
 
 /**
- * 2.0.8 P0: 作业控制台。所有任务、校验进度来自主进程。
- * 设备只做只读枚举；“可见”不是“可写/预检已通过”。
+ * 2.0.14 工作台：一屏一个状态，一句话，一个按钮。
+ *
+ * 顶部整行是状态英雄区（空闲 / 正在拷贝 / 需处理），正文两栏放最近任务与存储卷，
+ * 底行是真实累计读数。没有眉标、没有流程条、没有第二段说明。
  */
+
 /**
  * Only prioritizes plausible workspace mounts. This is NOT a removable-media
  * or hardware-health classifier: path conventions are only presentation hints.
@@ -20,7 +23,9 @@ function likelyWorkspaceMount(path: string, label: string): boolean {
   const p = path.replace(/\\/g, '/').toLowerCase()
   const n = label.toLowerCase()
   if (p.startsWith('/volumes/')) {
-    return !/(recovery|macintosh hd|preboot|vm|com\.apple|secure.?reel|installer|install)/i.test(p + ' ' + n)
+    return !/(recovery|macintosh hd|preboot|vm|com\.apple|secure.?reel|installer|install)/i.test(
+      p + ' ' + n
+    )
   }
   if (/^[d-z]:\//.test(p)) return true
   return false
@@ -62,244 +67,322 @@ export function HomeView(): ReactNode {
     )
   ]
   const issue = problems[0] ?? null
-  const candidateVolumes = (volumes ?? []).filter((volume) => likelyWorkspaceMount(volume.path, volume.label))
-  const otherVolumes = (volumes ?? []).filter((volume) => !likelyWorkspaceMount(volume.path, volume.label))
-  const issueKind = issue === null ? null : classifyJobIssue(
-    issue.state, issue.filesFailed, progress[issue.id]?.proxy?.failed ?? null
+  const candidateVolumes = (volumes ?? []).filter((volume) =>
+    likelyWorkspaceMount(volume.path, volume.label)
   )
+  const otherVolumes = (volumes ?? []).filter(
+    (volume) => !likelyWorkspaceMount(volume.path, volume.label)
+  )
+  const issueKind =
+    issue === null
+      ? null
+      : classifyJobIssue(issue.state, issue.filesFailed, progress[issue.id]?.proxy?.failed ?? null)
   const live = lead === null ? undefined : progress[lead.id]
   const recent = jobs.slice(0, 9)
+  const stats = {
+    jobs: jobs.length,
+    done: jobs.filter((j) => j.state === 'completed').length,
+    files: jobs.reduce((sum, j) => sum + j.filesDone, 0),
+    bytes: jobs.reduce((sum, j) => sum + j.bytesDone, 0)
+  }
   const mode: 'issue' | 'active' | 'idle' = lead ? 'active' : issue ? 'issue' : 'idle'
   const parentName = (id: string | null): string =>
     (id !== null && parents.find((project) => project.id === id)?.name) || t('common.ungrouped')
 
   return (
     <div className="page page--home">
-      <div className="ops">
-        <header className="ops__header">
-          <div className="ops__heading">
-            <span className="ops__eyebrow">{t('ops.console')}</span>
-            <h1>{t('ops.title')}</h1>
-            <p>{t('ops.subtitle')}</p>
-          </div>
-          <div className="ops__global-actions">
-            <span className="ops__state" data-tone={mode}>
-              <span className="dot" data-tone={mode === 'issue' ? 'danger' : mode === 'active' ? 'run' : undefined} aria-hidden="true" />
-              {mode === 'issue'
-                ? t('ops.attention', { count: problems.length })
-                : mode === 'active'
-                  ? t('ops.running', { count: active.length })
-                  : t('ops.standby')}
-            </span>
-            <button type="button" className="btn btn-primary" onClick={() => navigate('copy')}>
-              + {t('ops.newJob')}
-            </button>
-          </div>
-        </header>
-
-        <div className="ops__grid">
-          <div className="ops__primary">
-            <div className="ops__section-head">
-              <span>{t('ops.current')}</span>
-              <span className="ops__eyebrow">{t('ops.workflow')}</span>
+      <div className="home">
+        {mode === 'issue' && issue !== null && (
+          <section className="hero hero--issue" aria-label={t('ops.issue')}>
+            <div className="hero__body">
+              <div className="hero__kicker">
+                <span className="dot" data-tone="danger" aria-hidden="true" />
+                {t('ops.actionRequired')}
+              </div>
+              <h1 className="hero__title">{issue.name}</h1>
+              <p className="hero__lead">
+                {issueKind === 'proxy'
+                  ? t('p0.proxyIssueDetail', { count: progress[issue.id]?.proxy?.failed ?? 0 })
+                  : issueKind === 'media'
+                    ? t('p0.mediaIssueDetail', { count: issue.filesFailed })
+                    : issue.state === 'failed' || issue.state === 'completed-with-errors'
+                      ? t('p0.otherIssueDetail')
+                      : t('ops.recoveryWarning')}
+              </p>
             </div>
-            {issue !== null && lead === null ? (
-              <section className="ops__stage ops__stage--issue" aria-label={t('ops.issue')}>
-                <div className="ops__stage-type" data-tone="danger">
-                  <span className="dot" data-tone="danger" aria-hidden="true" />
-                  {t('ops.actionRequired')}
-                </div>
-                <h2>{issue.name}</h2>
-                <JobStateBadge state={issue.state} />
-                <p>
-                  {issueKind === 'proxy'
-                    ? t('p0.proxyIssueDetail', { count: progress[issue.id]?.proxy?.failed ?? 0 })
-                    : issueKind === 'media'
-                      ? t('p0.mediaIssueDetail', { count: issue.filesFailed })
-                      : issue.state === 'failed' || issue.state === 'completed-with-errors'
-                        ? t('p0.otherIssueDetail')
-                        : t('ops.recoveryWarning')}
-                </p>
-                {problems.length > 1 && (
-                  <span className="ops__minor">{t('ops.otherIssues', { count: problems.length - 1 })}</span>
-                )}
-                <div className="ops__stage-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => focusJob(issue.id)}>
-                    {t('ops.inspectJob')}
-                  </button>
+            <div className="hero__cta">
+              <button
+                type="button"
+                className="btn btn-primary btn--hero"
+                onClick={() => focusJob(issue.id)}
+              >
+                {t('ops.inspectJob')}
+                <span className="hero__arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
+              {problems.length > 1 && (
+                <span className="hero__meta">
+                  {t('ops.otherIssues', { count: problems.length - 1 })}
+                </span>
+              )}
+            </div>
+          </section>
+        )}
 
-                </div>
-              </section>
-            ) : lead !== null ? (
-              <section className="ops__stage" aria-label={t('ops.current')}>
-                <div className="ops__stage-type" data-tone="run">
-                  <span className="dot" data-tone="run" aria-hidden="true" />
-                  {t('ops.activeOperation')}
-                </div>
-                <div className="ops__job-title">
-                  <h2>{lead.name}</h2>
-                  <JobStateBadge state={lead.state} />
-                </div>
-                <div className="ops__metric">
-                  <strong>{live !== undefined ? String(Math.round(live.overallPercent)) + '%' : '—'}</strong>
-                  <span>{t('ops.processingNotVerified')}</span>
-                </div>
+        {mode === 'active' && lead !== null && (
+          <section className="hero hero--active" aria-label={t('ops.current')}>
+            <div className="hero__body">
+              <div className="hero__kicker">
+                <span className="dot" data-tone="run" aria-hidden="true" />
+                {t('ops.activeOperation')}
+                <JobStateBadge state={lead.state} />
+              </div>
+              <h1 className="hero__title">{lead.name}</h1>
+              <div className="hero__telemetry">
+                <span>
+                  {t('common.files')}
+                  <b>{lead.filesDone} / {lead.totalFiles}</b>
+                </span>
                 {live !== undefined && (
-                  <Progress value={live.overallPercent} active={lead.state === 'running'} />
+                  <span>
+                    {t('p0.currentPhase')}
+                    <b>{t(`queue.phase.${live.phase}` as never)}</b>
+                  </span>
                 )}
-                <div className="ops__telemetry">
-                  <span title={t('safety.allTargetsCount')}>{t('common.files')} <b>{lead.filesDone} / {lead.totalFiles}</b></span>
-                  {live !== undefined && <span>{t('p0.currentPhase')}: <b>{t(`queue.phase.${live.phase}` as never)}</b></span>}
-                  {live !== undefined && live.bytesPerSecond > 0 && (
-                    <span>{t('queue.speed')} <b>{humanRate(live.bytesPerSecond)}</b></span>
-                  )}
-                  {live?.etaSeconds != null && (
-                    <span>{t('queue.eta')} <b>{humanDuration(live.etaSeconds, language)}</b></span>
-                  )}
-                </div>
-                {live !== undefined && live.targets.length > 0 && (
-                  <div className="ops__target-lines">
-                    <div className="ops__minor">{t('ops.perTarget')}</div>
-                    {live.targets.map((target) => {
-                      const outcome = destinationOutcome(lead.totalFiles, target)
-                      return (
-                        <div key={target.targetId} className="ops__target-line">
-                          <span className="dot" data-tone={outcome === 'failed' ? 'danger' : outcome === 'verified' ? 'ok' : 'run'} aria-hidden="true" />
-                          <span className="ops__truncate">{target.label}</span>
-                          <span>{outcome === 'failed'
-                            ? target.filesFailed > 0 ? t('p0.targetHasFailures', { count: target.filesFailed }) : t('p0.targetFailed')
-                            : outcome === 'verified' ? t('p0.targetVerified')
-                              : outcome === 'unavailable' ? t('p0.resultUnavailable')
-                                : outcome === 'pending' ? t('state.queued')
-                                  : outcome === 'disabled' ? t('filestate.skipped') : t('state.running')}</span>
-                        </div>
-                      )
-                    })}
-                  </div>
+                {live !== undefined && live.bytesPerSecond > 0 && (
+                  <span>
+                    {t('queue.speed')}
+                    <b>{humanRate(live.bytesPerSecond)}</b>
+                  </span>
                 )}
-                <div className="ops__stage-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => focusJob(lead.id)}>
-                    {t('ops.openMonitor')}
-                  </button>
-                </div>
-              </section>
-            ) : (
-              <section className="ops__stage ops__stage--idle" aria-label={t('ops.standby')}>
-                <div className="ops__stage-type">
-                  <span className="dot" data-tone="ok" aria-hidden="true" />
-                  {t('ops.noActiveJob')}
-                </div>
-                <h2>{t('ops.readyToStart')}</h2>
-                <p>{t('ops.idleHint')}</p>
-                <div className="ops__workflow-rail" aria-label={t('ops.workflow')}>
-                  <span>{t('ops.source')}</span><i aria-hidden="true">→</i>
-                  <span>{t('ops.destinations')}</span><i aria-hidden="true">→</i>
-                  <span>{t('ops.preflight')}</span><i aria-hidden="true">→</i>
-                  <span>{t('ops.verifiedDelivery')}</span>
-                </div>
-                <div className="ops__stage-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => navigate('copy')}>
-                    {t('ops.newJob')}
-                  </button>
-                  <button type="button" className="btn" onClick={() => navigate('queue')}>
-                    {t('ops.openMonitor')}
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {issue !== null && lead !== null && (
-              <div className="ops__pending-alert">
-                <span className="dot" data-tone="warn" aria-hidden="true" />
-                {t('p1.openIssues', { count: problems.length })}
-                <button type="button" className="ops__link" onClick={() => focusJob(issue.id)}>
-                  {t('p0.inspectLog')}
-                </button>
+                {live?.etaSeconds != null && (
+                  <span>
+                    {t('queue.eta')}
+                    <b>{humanDuration(live.etaSeconds, language)}</b>
+                  </span>
+                )}
               </div>
-            )}
-            <section className="ops__recent" aria-label={t('home.recent')}>
-              <div className="ops__section-head">
-                <span>{t('home.recent')}</span>
-                {recent.length > 0 && <span className="ops__eyebrow">{t('ops.recentCount', { count: recent.length })}</span>}
-              </div>
-              {recent.length === 0 ? (
-                <div className="ops__history-empty">{t('ops.noHistory')}</div>
-              ) : (
-                <div className="ops__history">
-                  {recent.map((job) => (
-                    <button type="button" key={job.id} className="ops__history-row" onClick={() => focusJob(job.id)}>
-                      <span className="ops__truncate"><b>{job.name}</b><small>{parentName(job.parentProjectId)}</small></span>
-                      <span><JobStateBadge state={job.state} /></span>
-                      <span className="ops__numeric">{humanBytes(job.bytesDone)}</span>
-                      <span className="ops__numeric" title={t('safety.allTargetsCount')}>{job.filesDone} / {job.totalFiles}</span>
-                    </button>
-                  ))}
+              {live !== undefined && live.targets.length > 0 && (
+                <div className="hero__targets">
+                  {live.targets.map((target) => {
+                    const outcome = destinationOutcome(lead.totalFiles, target)
+                    return (
+                      <div key={target.targetId} className="hero__target" title={target.label}>
+                        <span
+                          className="dot"
+                          data-tone={
+                            outcome === 'failed' ? 'danger' : outcome === 'verified' ? 'ok' : 'run'
+                          }
+                          aria-hidden="true"
+                        />
+                        <span className="hero__target-name">{target.label}</span>
+                        <span className="hero__target-state">
+                          {outcome === 'failed'
+                            ? target.filesFailed > 0
+                              ? t('p0.targetHasFailures', { count: target.filesFailed })
+                              : t('p0.targetFailed')
+                            : outcome === 'verified'
+                              ? t('p0.targetVerified')
+                              : outcome === 'unavailable'
+                                ? t('p0.resultUnavailable')
+                                : outcome === 'pending'
+                                  ? t('state.queued')
+                                  : outcome === 'disabled'
+                                    ? t('filestate.skipped')
+                                    : t('state.running')}
+                        </span>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
-            </section>
-          </div>
-
-          <aside className="ops__devices" aria-label={t('ops.media')}>
-            <div className="ops__section-head">
-              <span>{t('ops.media')}</span>
-              <button className="ops__link" type="button" disabled={volumeBusy} onClick={() => void refreshVolumes()}>
-                {volumeBusy ? t('ops.loading') : t('ops.refresh')}
+            </div>
+            <div className="hero__cta">
+              <div className="hero__pct">
+                {live !== undefined ? String(Math.round(live.overallPercent)) + '%' : '—'}
+              </div>
+              {live !== undefined && (
+                <Progress value={live.overallPercent} active={lead.state === 'running'} />
+              )}
+              <button
+                type="button"
+                className="btn btn-primary btn--hero"
+                onClick={() => focusJob(lead.id)}
+              >
+                {t('ops.openMonitor')}
+                <span className="hero__arrow" aria-hidden="true">
+                  →
+                </span>
               </button>
             </div>
-            <div className="ops__device-intro">
-              {volumeError
-                ? t('ops.volumeError')
-                : volumes === null
-                  ? t('ops.loading')
-                  : t('ops.volumeCount', { count: volumes.length })}
+          </section>
+        )}
+
+        {mode === 'idle' && (
+          <section className="hero hero--idle" aria-label={t('ops.standby')}>
+            <div className="hero__body">
+              <div className="hero__kicker">
+                <span className="dot" data-tone="ok" aria-hidden="true" />
+                {t('ops.noActiveJob')}
+              </div>
+              <h1 className="hero__title">{t('ops.readyToStart')}</h1>
             </div>
-            {volumes !== null && candidateVolumes.length > 0 && (
-              <div className="ops__device-list">
-                {candidateVolumes.map((volume) => (
-                  <div className="ops__device" key={volume.path} title={volume.path}>
-                    <span className="ops__device-mark" aria-hidden="true" />
-                    <div className="ops__device-info">
-                      <strong className="ops__truncate">{volume.label}</strong>
-                      <span title={volume.path}>{volume.path} · {volume.readOnly ? t('ops.readOnly') : t('ops.visible')}</span>
-                    </div>
-                    <span className="ops__numeric">{volume.freeBytes === null ? '—' : humanBytes(volume.freeBytes)}</span>
-                  </div>
+            <div className="hero__cta">
+              <button
+                type="button"
+                className="btn btn-primary btn--hero"
+                onClick={() => navigate('copy')}
+              >
+                {t('ops.newJob')}
+                <span className="hero__arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        <div className="home__main">
+          {issue !== null && lead !== null && (
+            <div className="hero__pending">
+              <span className="dot" data-tone="warn" aria-hidden="true" />
+              {t('p1.openIssues', { count: problems.length })}
+              <button type="button" className="ops__link" onClick={() => focusJob(issue.id)}>
+                {t('p0.inspectLog')}
+              </button>
+            </div>
+          )}
+
+          <section className="home__recent" aria-label={t('home.recent')}>
+            <div className="home__sec-head">
+              <h2>{t('home.recent')}</h2>
+              {recent.length > 0 && (
+                <span className="home__sec-meta">
+                  {t('ops.recentCount', { count: recent.length })}
+                </span>
+              )}
+            </div>
+            {recent.length === 0 ? (
+              <p className="home__empty">{t('ops.noHistory')}</p>
+            ) : (
+              <div className="home__list">
+                {recent.map((job) => (
+                  <button
+                    type="button"
+                    key={job.id}
+                    className="home__row"
+                    onClick={() => focusJob(job.id)}
+                  >
+                    <span className="home__row-name">
+                      <b>{job.name}</b>
+                      <small>{parentName(job.parentProjectId)}</small>
+                    </span>
+                    <JobStateBadge state={job.state} />
+                    <span className="home__num">{humanBytes(job.bytesDone)}</span>
+                    <span className="home__num">
+                      {job.filesDone} / {job.totalFiles}
+                    </span>
+                  </button>
                 ))}
               </div>
             )}
-            {volumes !== null && candidateVolumes.length === 0 && !volumeError && (
-              <div className="ops__device-empty">
-                <strong>{t('ops.noMedia')}</strong>
-                <span>{t('ops.noMediaHint')}</span>
-              </div>
-            )}
-            <p className="ops__device-note">{t('ops.mediaDisclaimer')}</p>
+          </section>
+        </div>
 
-            {otherVolumes.length > 0 && (
-              <details className="ops__other-volumes">
-                <summary>{t('p1.otherVolumes', { count: otherVolumes.length })}</summary>
-                <div className="ops__device-list">
-                  {otherVolumes.map((volume) => (
-                    <div className="ops__device" key={volume.path} title={volume.path}>
-                      <span className="ops__device-mark" aria-hidden="true" />
-                      <div className="ops__device-info">
-                        <strong className="ops__truncate">{volume.label}</strong>
-                        <span title={volume.path}>{volume.path}</span>
+        <aside className="home__side" aria-label={t('ops.media')}>
+          <div className="home__sec-head">
+            <h2>
+              {t('ops.media')}
+              <HintIcon text={t('ops.mediaDisclaimer')} label={t('ops.media')} />
+            </h2>
+            <button
+              className="ops__link"
+              type="button"
+              disabled={volumeBusy}
+              onClick={() => void refreshVolumes()}
+            >
+              {volumeBusy ? t('ops.loading') : t('ops.refresh')}
+            </button>
+          </div>
+          {volumeError ? (
+            <p className="home__empty">{t('ops.volumeError')}</p>
+          ) : volumes === null ? (
+            <p className="home__empty">{t('ops.loading')}</p>
+          ) : (
+            <>
+              {candidateVolumes.length > 0 ? (
+                <div className="vol-list">
+                  {candidateVolumes.map((volume) => (
+                    <div className="vol" key={volume.path} title={volume.path}>
+                      <div className="vol__text">
+                        <strong>{volume.label}</strong>
+                        <span>{volume.path}</span>
                       </div>
-                      <span className="ops__numeric">{volume.freeBytes === null ? '—' : humanBytes(volume.freeBytes)}</span>
+                      <span className="vol__size">
+                        {volume.freeBytes === null ? '—' : humanBytes(volume.freeBytes)}
+                      </span>
                     </div>
                   ))}
                 </div>
-              </details>
-            )}
-            <details className="ops__safety">
-              <summary className="ops__section-head">{t('ops.safetyTitle')}</summary>
-              <div className="ops__safety-row"><span>01</span>{t('ops.safetyRead')}</div>
-              <div className="ops__safety-row"><span>02</span>{t('ops.safetyVerify')}</div>
-              <div className="ops__safety-row"><span>03</span>{t('ops.safetyNeverOverwrite')}</div>
-            </details>
-          </aside>
-        </div>
+              ) : (
+                <p className="home__empty">{t('ops.noMediaHint')}</p>
+              )}
+              {otherVolumes.length > 0 && (
+                <details className="home__other">
+                  <summary>{t('p1.otherVolumes', { count: otherVolumes.length })}</summary>
+                  <div className="vol-list vol-list--small">
+                    {otherVolumes.map((volume) => (
+                      <div className="vol" key={volume.path} title={volume.path}>
+                        <div className="vol__text">
+                          <strong>{volume.label}</strong>
+                          <span>{volume.path}</span>
+                        </div>
+                        <span className="vol__size">
+                          {volume.freeBytes === null ? '—' : humanBytes(volume.freeBytes)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+          <details className="home__safety">
+            <summary>{t('ops.safetyTitle')}</summary>
+            <div className="home__safety-row">
+              <span>01</span>
+              {t('ops.safetyRead')}
+            </div>
+            <div className="home__safety-row">
+              <span>02</span>
+              {t('ops.safetyVerify')}
+            </div>
+            <div className="home__safety-row">
+              <span>03</span>
+              {t('ops.safetyNeverOverwrite')}
+            </div>
+          </details>
+        </aside>
+
+        <section className="home__stats" aria-label={t('ops.title')}>
+          <div className="stat">
+            <strong>{stats.jobs}</strong>
+            <span>{t('home.statJobs')}</span>
+          </div>
+          <div className="stat">
+            <strong>{stats.done}</strong>
+            <span>{t('home.statDone')}</span>
+          </div>
+          <div className="stat">
+            <strong>{stats.files}</strong>
+            <span>{t('home.statFiles')}</span>
+          </div>
+          <div className="stat">
+            <strong>{humanBytes(stats.bytes)}</strong>
+            <span>{t('home.statBytes')}</span>
+          </div>
+        </section>
       </div>
     </div>
   )

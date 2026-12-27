@@ -1420,8 +1420,7 @@ table.data td.num {
 
 /* ---------------- Toast 与右下角停靠区 ----------------
  *
- * 视图切换器常驻右下角，临时提示叠在它上方。
- * 两者合用一个 flex 列（.dock）而不是各自 fixed + 算 bottom：
+ * 恢复提示与临时 Toast 合用一个 flex 列（.dock）而不是各自 fixed + 算 bottom：
  * 上一版就是两块各自算 bottom，结果"恢复提示 + toast"同时出现时算到了同一个值，
  * 直接叠在一起。用布局保证不重叠，比用魔法数字可靠。
  */
@@ -1479,110 +1478,12 @@ table.data td.num {
   }
 }
 
-/* ---------------- 视图切换器 ----------------
+/* ---------------- 视图切换器（版式菜单） ----------------
  *
- * 三档：卡片 / 紧凑 / 专注（语义见 ViewSwitch.tsx）。
- *
- * 它是个**控件**，所以走"控件"的语言：面板底 + 细边 + 小圆角，
- * 与下拉浮层同族，不跟纸面上的表单抢注意力。
- *
- * 选中态用一块**会滑动的浮起底板**表达。底板是 .viewswitch 里的第一个
- * 子元素，绝对定位、靠 `--i`（下标）算位移 —— 三个按钮等宽，
- * 所以 `translateX(var(--i) * 100%)` 永远落在正确的格子上。
- * 换文案、换字号、换语言都不会错位；用 JS 量像素则会。
- *
- * ⚠️ 2026-10-11：底板从"强调色实底 + 反白字"改成"浅浮层 + 常规字"。
- * 实底在浅色皮肤下就是一块突兀的深色方块（boss 截图反馈），
- * 与同一屏里的面板、按钮不是一套语言。现在靠 --surface-2 + 描边分层，
- * 四套皮肤都成立；滑动动效与 --i 的计算方式不变。
+ * 2.0.13 起，三档版式（卡片 / 紧凑 / 专注）收进顶栏的「版式」菜单，
+ * 样式在 polish.css 的 `.viewmenu*` 一节；旧的右下角三连图标
+ * （.viewswitch*）已删除，避免两套控件样式并存。
  */
-.viewswitch {
-  position: relative;
-  display: flex;
-  width: 246px;
-  padding: 3px;
-  background: var(--bg-elevated);
-  border: var(--border-w) solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  /* 同 .card：别用 both 留一个单位矩阵 transform，否则它也会成为 fixed 的包含块 */
-  animation: toast-in var(--dur-slow) var(--ease-out-expo) backwards;
-}
-
-.viewswitch__thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / 3);
-  border-radius: calc(var(--radius-md) - 3px);
-  background: var(--surface-2);
-  border: var(--border-w) solid var(--border-strong);
-  /*
-   * 位移用下标算，不用像素 —— 见上面那段说明。
-   * 曲线用 --ease-spring：末段轻微过冲，滑块"落定"到格子上。
-   */
-  transform: translateX(calc(var(--i, 0) * 100%));
-  transition: transform var(--dur-base) var(--ease-spring);
-}
-
-.viewswitch__btn {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 5px 4px;
-  border: none;
-  border-radius: calc(var(--radius-md) - 3px);
-  background: transparent;
-  color: var(--text-faint);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--dur-base) var(--ease);
-}
-
-.viewswitch__btn:hover {
-  color: var(--text);
-}
-
-/* 选中项：常规字压在浅色浮层上，靠字重与颜色和前两项拉开 */
-.viewswitch__btn[aria-pressed='true'] {
-  color: var(--text);
-}
-
-.viewswitch__icon {
-  display: flex;
-  align-items: center;
-}
-
-/* 窗口窄到 900px 以下时只留图标 */
-@media (max-width: 900px) {
-  .viewswitch {
-    width: auto;
-  }
-
-  .viewswitch__label {
-    display: none;
-  }
-
-  .viewswitch__btn {
-    padding: 5px 11px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .viewswitch,
-  .viewswitch__thumb {
-    animation: none;
-    transition: none;
-  }
-}
 
 /* ---------------- 视图模式（三种排法） ----------------
  *

@@ -819,7 +819,7 @@ export function migrateThemeId(value: unknown): ThemeId {
 export const THEME_MODES = ['system', 'light', 'dark'] as const
 export type ThemeMode = (typeof THEME_MODES)[number]
 
-export const LANGUAGES = ['zh-CN', 'en'] as const
+export const LANGUAGES = ['zh-CN', 'en', 'fr'] as const
 export type Language = (typeof LANGUAGES)[number]
 
 /**

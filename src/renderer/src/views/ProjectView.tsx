@@ -193,12 +193,27 @@ export function ProjectView(): ReactNode {
         index={PAGE_INDEX.project}
         kicker={t('nav.project')}
         title={t('parent.title')}
-        subtitle={t('parent.subtitle')}
       />
 
+      {/*
+       * 一个母项目都还没有时，不摆「选择母项目 + 母项目信息」两张空卡：
+       * 那两块的正文会把同一句空态说两遍，还占掉大半屏。
+       * 只留一块空态面板，主按钮就是新建；点下去就地展开命名输入。
+       */}
+      {parents.length === 0 && !newOpen ? (
+        <section className="empty-panel" aria-label={t('parent.pick')}>
+          <span className="ops__eyebrow">{t('parent.pick')}</span>
+          <h2>{t('parent.empty')}</h2>
+          <p>{t('parent.emptyBody')}</p>
+          <button type="button" className="btn btn-primary" onClick={() => setNewOpen(true)}>
+            + {t('parent.create')}
+          </button>
+        </section>
+      ) : (
+        <>
       <Card
         title={t('parent.pick')}
-        hint={parents.length === 0 ? t('parent.empty') : `${parents.length} / ${t('parent.jobsSuffix')}`}
+        hint={parents.length === 0 ? undefined : t('parent.count', { count: parents.length })}
         actions={
           <>
             {selected !== null && (
@@ -285,8 +300,6 @@ export function ProjectView(): ReactNode {
               {t('common.save')}
             </button>
           </div>
-        ) : parents.length === 0 ? (
-          <div className="faint">{t('parent.empty')}</div>
         ) : (
           <SelectBox<string>
             value={selectedId ?? ''}
@@ -358,6 +371,8 @@ export function ProjectView(): ReactNode {
               </div>
             )}
           </Card>
+        </>
+      )}
         </>
       )}
     </div>

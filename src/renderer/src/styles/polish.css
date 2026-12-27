@@ -97,7 +97,7 @@ body {
 
 /*
  * 拷贝页固定着底部操作条。给整页加 transform 会临时改变 fixed 的包含块，
- * 操作条会跟着页面滚走 300ms —— 所以拷贝页只淡入，不做位移。
+ * 操作条会跟着页面滚走（--dur-view）—— 所以拷贝页只淡入，不做位移。
  */
 @media (prefers-reduced-motion: no-preference) {
   .main:not([data-page='copy']) .view {
@@ -648,45 +648,42 @@ summary:hover {
   .view .preflight,
   .view .ops__recent,
   .view .ops__devices {
-    animation: surface-in 360ms var(--ease-out-expo) backwards;
+    animation: surface-in 280ms var(--ease-out-expo) backwards;
   }
 
   .view .ops__recent {
-    animation-delay: 50ms;
+    animation-delay: 30ms;
   }
 
   .view .ops__devices {
-    animation-delay: 70ms;
+    animation-delay: 45ms;
   }
 
+  /*
+   * 2.0.13：入场进一步收短。切页 300→200ms、行入场 320→220ms，
+   * 错落从 6 档（最多 150ms 延迟）压到 4 档、封顶 80ms ——
+   * 仪器感是"短而准"：每天切几十次页的熟练用户不该每次都等一轮错落。
+   */
   .ops__history-row,
   .ops__device {
-    animation: row-in 320ms var(--ease-out-expo) backwards;
+    animation: row-in 220ms var(--ease-out-expo) backwards;
   }
 
   .ops__history-row:nth-child(1),
   .ops__device:nth-child(1) {
-    animation-delay: 30ms;
+    animation-delay: 20ms;
   }
   .ops__history-row:nth-child(2),
   .ops__device:nth-child(2) {
-    animation-delay: 55ms;
+    animation-delay: 40ms;
   }
   .ops__history-row:nth-child(3),
   .ops__device:nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .ops__history-row:nth-child(n + 4),
+  .ops__device:nth-child(n + 4) {
     animation-delay: 80ms;
-  }
-  .ops__history-row:nth-child(4),
-  .ops__device:nth-child(4) {
-    animation-delay: 105ms;
-  }
-  .ops__history-row:nth-child(5),
-  .ops__device:nth-child(5) {
-    animation-delay: 130ms;
-  }
-  .ops__history-row:nth-child(n + 6),
-  .ops__device:nth-child(n + 6) {
-    animation-delay: 150ms;
   }
 }
 
@@ -710,6 +707,372 @@ summary:hover {
     opacity: 1;
     transform: none;
   }
+}
+
+/* =========================================================================
+ * 2.0.13：版式菜单 / 可折叠设置卡 / 路径 / 空态 / 快捷键
+ * ========================================================================= */
+
+/* ---- 顶栏「版式」菜单（替代原来的三枚无文字视图图标） ---- */
+.topbar__viewmode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-right: 2px;
+}
+
+.viewmenu {
+  position: relative;
+}
+
+.viewmenu__trigger.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 9px;
+  background: var(--surface-2);
+  border-color: var(--line-soft);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+
+.viewmenu__trigger:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.viewmenu__icon {
+  display: flex;
+  color: var(--text-muted);
+}
+
+.viewmenu__kicker {
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+}
+
+.viewmenu__current {
+  font-weight: 600;
+}
+
+.viewmenu__caret {
+  color: var(--text-faint);
+  font-size: 9px;
+  line-height: 1;
+  margin-left: 1px;
+}
+
+.viewmenu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  width: 228px;
+  padding: 5px;
+  display: grid;
+  gap: 2px;
+  background: var(--bg-elevated);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  animation: toast-in var(--dur-base) var(--ease-out-expo) backwards;
+}
+
+.viewmenu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.viewmenu__item:hover,
+.viewmenu__item:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
+}
+
+.viewmenu__item[aria-checked='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.viewmenu__item-icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.viewmenu__item-text {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.viewmenu__item-text strong {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.viewmenu__item-text small {
+  font-size: var(--fs-2xs);
+  color: var(--text-faint);
+}
+
+.viewmenu__check {
+  flex: 0 0 12px;
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+
+/*
+ * 静态二级页签：监控 / 交付 / 工具页没有多个子页，但这一行仍然占位，
+ * 正文不会在段与段之间上下跳 34px（见 App.tsx）。
+ */
+.subtab--static {
+  cursor: default;
+  pointer-events: none;
+}
+
+/* ---- 可折叠卡片（设置页收纳不常改的分区） ---- */
+.card--fold > summary.card-head {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.card--fold > summary.card-head::-webkit-details-marker {
+  display: none;
+}
+
+.card--fold[open] > summary.card-head {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: var(--border-w) solid var(--line-soft);
+}
+
+.card--fold > summary.card-head h3 {
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.card--fold > summary.card-head:hover h3 {
+  color: var(--text);
+}
+
+.card-fold__caret {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-faint);
+  font: 16px/1 var(--font-mono);
+  transition: transform var(--dur-base) var(--ease-out-expo);
+}
+
+.card--fold[open] .card-fold__caret {
+  transform: rotate(90deg);
+}
+
+.settings-page .card--fold[open] > .row-actions {
+  padding-top: 10px;
+}
+
+/* 数字设置不需要占半列宽：一个 4 位数不该是一条 520px 的输入框 */
+.settings-page .field input[type='number'].input {
+  max-width: 132px;
+}
+
+/* ---- 路径：中段省略，末尾两段常驻 ---- */
+.pathtext {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.pathtext__head {
+  flex: 0 1 auto;
+  flex-shrink: 999;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pathtext__tail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-locations__path {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.storage-safety code .pathtext {
+  width: 100%;
+}
+
+/*
+ * 监控页右栏只有 276px。项目信息表原先用固定 76px 的标签列 + 值列硬挤，
+ * 「项目备注（整部戏）」「QA 35 T2 / 001」都会折成两行。
+ * 窄栏里改成标签在上、值在下，一行一条，扫读不再被折断。
+ */
+.monitor__meta table.kv {
+  table-layout: auto;
+}
+
+.monitor__meta table.kv tr {
+  display: block;
+  padding: 6px 0;
+}
+
+.monitor__meta table.kv th,
+.monitor__meta table.kv td {
+  display: block;
+  width: auto;
+  padding: 0;
+}
+
+.monitor__meta table.kv th {
+  margin-bottom: 1px;
+  font-size: var(--fs-2xs);
+}
+
+.monitor__meta table.kv td {
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+/* ---- 统一空态面板：母项目 / 报告档案 / 任务监控 ---- */
+.empty-panel,
+.monitor--no-jobs .monitor__empty {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  overflow: hidden;
+  width: 100%;
+  max-width: 760px;
+  min-height: 228px;
+  margin-bottom: var(--sp-3);
+  padding: 34px 36px;
+  border: var(--border-w) solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    var(--panel-shadow);
+}
+
+.monitor--no-jobs .monitor__empty {
+  max-width: 720px;
+}
+
+.empty-panel > *,
+.monitor--no-jobs .monitor__empty > * {
+  position: relative;
+  z-index: 1;
+}
+
+.empty-panel::after,
+.monitor--no-jobs .monitor__empty::after {
+  content: '';
+  position: absolute;
+  right: -74px;
+  top: 50%;
+  width: 300px;
+  height: 300px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  border: 1px solid var(--line-soft);
+  background: repeating-radial-gradient(
+    circle at 50% 50%,
+    var(--line-soft) 0 1px,
+    transparent 1px 30px
+  );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0 52%, transparent 74%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 0 52%, transparent 74%);
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+html[data-mode='light'] .empty-panel::after,
+html[data-mode='light'] .monitor--no-jobs .monitor__empty::after {
+  opacity: 0.16;
+}
+
+.empty-panel h2,
+.monitor--no-jobs .monitor__empty h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-display);
+  font-weight: 550;
+  letter-spacing: var(--ls-tight);
+}
+
+.empty-panel p,
+.monitor--no-jobs .monitor__empty p {
+  margin: 0 0 6px;
+  max-width: 470px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+
+/* ---- 帮助页：键盘快捷键 ---- */
+.keys-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+
+.keys-list > div {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.keys-list dt {
+  flex: 0 0 118px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.keys-list dd {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+.keys-list kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--line-soft);
+  border-bottom-color: var(--hard-line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 /* =========================================================================

@@ -1,5 +1,5 @@
 /**
- * 设计令牌 —— 基础配色 = 中性（Mono），另有石墨蓝（Steel）/ 暖砂（Sand）两套皮肤
+ * 设计令牌 —— 基础配色 = 中性（Mono，纯灰阶昼/夜），另有石墨蓝（Steel）/ 暖砂（Sand）两套皮肤
  *
  * 2026-10-05 第四次改。前面三次的结论都留在这里，免得以后再走回去：
  *
@@ -74,9 +74,9 @@
    * （方案 D 用的 3/5/6，被评"特别丑"）。Silverstack 的浮动面板量出来是
    * 8~12px —— 看得出是圆角，但绝不"圆润"。
    */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
 
   /* 内容区左右留白。页头分隔线靠它的负值横向铺满。 */
@@ -111,13 +111,13 @@
    * 字阶。本版整体**降两档**：专业工具的"大"是 22px 而不是 38px。
    * 信息密度本身就是专业感 —— 把一屏塞满、塞清楚，比把标题放大更难也更值钱。
    */
-  --fs-display: 22px; /* 页头主视觉 */
-  --fs-h1: 17px;       /* 区块标题 */
-  --fs-h2: 14px;       /* 卡片标题 */
-  --fs-body: 13px;     /* 正文 */
-  --fs-sm: 12px;       /* 辅助文字 */
-  --fs-xs: 11px;       /* 标签 / 徽章 */
-  --fs-2xs: 10px;      /* 表头 / 极小注解 */
+  --fs-display: 34px; /* 页头主视觉：2.0.14 起放大到能压住整页 */
+  --fs-h1: 20px;       /* 区块标题 */
+  --fs-h2: 15px;       /* 卡片标题 */
+  --fs-body: 14px;     /* 正文 */
+  --fs-sm: 13px;       /* 辅助文字 */
+  --fs-xs: 12px;       /* 标签 / 徽章 */
+  --fs-2xs: 11px;      /* 表头 / 极小注解 */
 
   --lh-tight: 1.25;    /* 标题 */
   --lh-base: 1.45;     /* 正文 —— 收紧后信息密度更高，页面更干净（2026-10-11 由 1.55 下调） */
@@ -160,7 +160,7 @@
   --dur-fast: 110ms;
   --dur-base: 180ms;
   --dur-slow: 280ms;
-  --dur-view: 300ms;   /* 整页切换，比卡片入场略长，视线才跟得上 */
+  --dur-view: 200ms;   /* 整页切换：比悬停长、比卡片入场短 —— 高频切页不该等 300ms */
   --dur-hover: 150ms;  /* 悬停反馈 */
   --dur-press: 70ms;   /* 按下，必须比悬停短，否则像卡住 */
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -200,61 +200,60 @@
  * ========================================================================= */
 
 html[data-mode='dark'] {
-  --bg: #121316;
-  --bg-elevated: #1a1c1f;
-  --surface: #1a1c1f;      /* 面板：比背景亮一档，这就是分区的全部手段 */
-  --surface-2: #232529;    /* 输入框、chips */
-  --surface-3: #2b2d32;    /* 悬停面 */
-  --border: rgba(236, 238, 240, 0.1);
-  --border-strong: rgba(236, 238, 240, 0.18);
-  --line-soft: rgba(236, 238, 240, 0.07); /* 面板内的细分隔线 */
-  --hard-line: rgba(236, 238, 240, 0.18); /* 需要收口的地方（输入框、表格头） */
-  --text: #eceef0;
-  --text-muted: #a9adb3;
-  --text-faint: #92969d; /* >= 5:1 versus the associated surface in both themes */
+  /* 2.0.14 中性 · 夜：纯灰阶，不用彩色底；强调色是亮白，压深字 */
+  --bg: #0f1011;
+  --bg-elevated: #161719;
+  --surface: #191a1c;
+  --surface-2: #222326;
+  --surface-3: #2b2d31;
+  --border: rgba(235, 237, 240, 0.1);
+  --border-strong: rgba(235, 237, 240, 0.2);
+  --line-soft: rgba(235, 237, 240, 0.07);
+  --hard-line: rgba(235, 237, 240, 0.18);
+  --text: #f3f4f6;
+  --text-muted: #aeb2b9;
+  --text-faint: #8e939b;
 
-  --band: #26292d;         /* 日志面板这类"深色面" */
-  --band-ink: #eceef0;
-  --band-ink-dim: rgba(236, 238, 240, 0.56);
-  --band-danger: #ff9b84;
+  --band: #0a0a0b;
+  --band-ink: #f3f4f6;
+  --band-ink-dim: rgba(243, 244, 246, 0.6);
+  --band-danger: #ff9e93;
 
-  --accent: #b9bec6;       /* 中性皮肤：强调色是浅灰，整屏无彩色；深字压上去 5.9:1 */
-  --accent-hover: #ccd1d8;
-  --accent-soft: #212429;  /* 选中行 / 浅底强调 */
-  --accent-ink: #14161a;
-  --accent-ink-dim: rgba(20, 22, 26, 0.72);
-  --accent-text: #c6cbd2;  /* 当文字用，vs 面板 7.1:1 */
-  --accent-contrast: #14161a;
+  --accent: #f2f3f5;
+  --accent-hover: #ffffff;
+  --accent-soft: #26282c;
+  --accent-ink: #111214;
+  --accent-ink-dim: rgba(17, 18, 20, 0.72);
+  --accent-text: #e6e8eb;
+  --accent-contrast: #111214;
 
-  --ok: #4fc294;
-  --ok-soft: #16281f;
-  --warn: #dfae4a;
-  --warn-soft: #2c2415;
-  --danger: #f0705a;
-  --danger-soft: #2e1c17;
-  --info: #9aa3ad;
-  --info-soft: #212429;
+  --ok: #58c998;
+  --ok-soft: #13251d;
+  --warn: #e6b450;
+  --warn-soft: #2a2214;
+  --danger: #f26d62;
+  --danger-soft: #2d1816;
+  --info: #9fb0c6;
+  --info-soft: #1a2027;
 
   --shadow-sm: none;
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.5);
-  --grid-line: rgba(255, 255, 255, 0.06);
+  --shadow-md: 0 18px 40px rgba(0, 0, 0, 0.55);
+  --grid-line: rgba(255, 255, 255, 0.05);
 
-  /* 面板顶面的一道 1px 高光，以及很轻的落影：只负责"立起来"，不负责"浮起来" */
-  --sheen: rgba(255, 255, 255, 0.06);
-  --panel-shadow: 0 24px 44px -34px rgba(0, 0, 0, 0.9);
+  --sheen: rgba(255, 255, 255, 0.05);
+  --panel-shadow: 0 30px 60px -40px rgba(0, 0, 0, 0.85);
 
-  --rail: #0c0d0f;         /* 侧栏比主区再深一档 */
-  --rail-text: #eceef0;
-  --rail-text-dim: #83888e;
-  --rail-hover: #1c1e22;
-  --rail-line: rgba(236, 238, 240, 0.1);
+  --rail: #0b0b0c;
+  --rail-text: #f3f4f6;
+  --rail-text-dim: #9a9ea6;
+  --rail-hover: #1c1d20;
+  --rail-line: rgba(235, 237, 240, 0.1);
 
-  --on-dark-bg: #1c1e22;
-  --on-dark-border: rgba(236, 238, 240, 0.18);
-  --on-dark-text: #eceef0;
+  --on-dark-bg: #202124;
+  --on-dark-border: rgba(235, 237, 240, 0.18);
+  --on-dark-text: #f3f4f6;
 
-  /* 当前导航项：蓝色**淡底**而不是整块实蓝 —— 导航是工具，不该比内容响 */
-  --nav-current-bg: rgba(236, 238, 240, 0.1);
+  --nav-current-bg: #26282c;
   --nav-current-text: #ffffff;
 
   --lead-bg: var(--surface);
@@ -267,61 +266,61 @@ html[data-mode='dark'] {
 }
 
 html[data-mode='light'] {
+  /* 2.0.14 中性 · 昼：纯白/浅灰，强调色是墨黑；不用暖色底 */
   --bg: #f4f5f6;
   --bg-elevated: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f4f5f6;
-  --surface-3: #e9eaec;
-  --border: rgba(22, 24, 26, 0.1);
-  --border-strong: rgba(22, 24, 26, 0.2);
-  --line-soft: rgba(22, 24, 26, 0.08);
-  --hard-line: rgba(22, 24, 26, 0.2);
-  --text: #16181a;
-  --text-muted: #50545a;
-  --text-faint: #656b72; /* >= 5:1 versus the associated surface in both themes */
+  --surface-2: #f1f2f4;
+  --surface-3: #e6e8eb;
+  --border: rgba(17, 18, 20, 0.1);
+  --border-strong: rgba(17, 18, 20, 0.22);
+  --line-soft: rgba(17, 18, 20, 0.08);
+  --hard-line: rgba(17, 18, 20, 0.2);
+  --text: #111214;
+  --text-muted: #555a61;
+  --text-faint: #747a82;
 
-  --band: #23262b;
-  --band-ink: #f3f4f6;
-  --band-ink-dim: rgba(243, 244, 246, 0.6);
-  --band-danger: #ff9b84;
+  --band: #16181b;
+  --band-ink: #fafafa;
+  --band-ink-dim: rgba(250, 250, 250, 0.62);
+  --band-danger: #ff9e93;
 
-  --accent: #3c434c;       /* 白字压上去 5.2:1 */
-  --accent-hover: #4a525c;
-  --accent-soft: #e6e8ea;
+  --accent: #17191c;
+  --accent-hover: #2a2d32;
+  --accent-soft: #e8e9ec;
   --accent-ink: #ffffff;
-  --accent-ink-dim: rgba(255, 255, 255, 0.74);
-  --accent-text: #363c44;  /* 当文字用，vs 白 6.3:1 */
+  --accent-ink-dim: rgba(255, 255, 255, 0.72);
+  --accent-text: #1b1e22;
   --accent-contrast: #ffffff;
 
-  --ok: #1f7a5e;
-  --ok-soft: #e0efea;
-  --warn: #8c6318;
-  --warn-soft: #f6eeda;
-  --danger: #b03a24;
-  --danger-soft: #f8e6e0;
-  --info: #4a5a68;
-  --info-soft: #e7eaed;
+  --ok: #1d7f5e;
+  --ok-soft: #dcefe7;
+  --warn: #9a6410;
+  --warn-soft: #f6ebd8;
+  --danger: #b3382c;
+  --danger-soft: #f8e3df;
+  --info: #3f5f80;
+  --info-soft: #e5ecf3;
 
   --shadow-sm: none;
-  --shadow-md: 0 6px 20px rgba(22, 24, 26, 0.1);
-  --grid-line: rgba(16, 20, 26, 0.06);
+  --shadow-md: 0 8px 24px rgba(15, 18, 22, 0.08);
+  --grid-line: rgba(17, 18, 20, 0.06);
 
-  /* 与暗色块一一对应；亮色下高光不可见也无害，落影要更轻 */
-  --sheen: rgba(255, 255, 255, 0.9);
-  --panel-shadow: 0 18px 36px -30px rgba(22, 24, 26, 0.32);
+  --sheen: rgba(255, 255, 255, 0.85);
+  --panel-shadow: 0 22px 44px -36px rgba(15, 18, 22, 0.28);
 
-  --rail: #1b1e22;
-  --rail-text: #f0f1f3;
-  --rail-text-dim: #8c9198;
-  --rail-hover: #262a2f;
-  --rail-line: rgba(240, 241, 243, 0.12);
+  --rail: #16181b;
+  --rail-text: #f4f5f6;
+  --rail-text-dim: #9aa0a8;
+  --rail-hover: #24272b;
+  --rail-line: rgba(244, 245, 246, 0.12);
 
-  --on-dark-bg: #262a2f;
-  --on-dark-border: rgba(240, 241, 243, 0.2);
-  --on-dark-text: #f0f1f3;
+  --on-dark-bg: #24272b;
+  --on-dark-border: rgba(244, 245, 246, 0.2);
+  --on-dark-text: #f4f5f6;
 
-  --nav-current-bg: rgba(240, 241, 243, 0.1);
-  --nav-current-text: #ffffff;
+  --nav-current-bg: #e8e9ec;
+  --nav-current-text: #111214;
 
   --lead-bg: var(--surface);
   --lead-border: var(--line-soft);

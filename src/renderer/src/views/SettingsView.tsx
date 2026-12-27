@@ -33,6 +33,7 @@ import {
   Field,
   PageHead,
   PathPicker,
+  PathText,
   Segmented,
   Note,
   Toggle
@@ -264,7 +265,6 @@ export function SettingsView(): ReactNode {
         index={PAGE_INDEX.settings}
         kicker={t('nav.settings')}
         title={t('settings.title')}
-        hint={t('settings.scope')}
       />
 
       <Card title={t('settings.appearance')}>
@@ -300,7 +300,8 @@ export function SettingsView(): ReactNode {
               onChange={(next) => void updateSettings({ language: next })}
               options={LANGUAGES.map((language) => ({
                 value: language,
-                label: language === 'zh-CN' ? '简体中文' : 'English'
+                label:
+                  language === 'zh-CN' ? '简体中文' : language === 'fr' ? 'Français' : 'English'
               }))}
             />
           </div>
@@ -456,7 +457,7 @@ export function SettingsView(): ReactNode {
           <Field label={t('settings.reportDir')} hint={t('settings.reportDirHint')}>
             <PathPicker
               value={settings.reportOutputDir ?? ''}
-              buttonLabel={t('copy.pickSource')}
+              buttonLabel={t('common.pickDir')}
               onPick={() => {
                 void (async () => {
                   const picked = await window.securereel.volumes.pickPath(
@@ -475,7 +476,7 @@ export function SettingsView(): ReactNode {
         )}
       </Card>
 
-      <Card title={t('settings.proxy')}>
+      <Card title={t('settings.proxy')} collapsible>
         <label className="row-actions" style={{ cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -557,7 +558,7 @@ export function SettingsView(): ReactNode {
         )}
       </Card>
 
-      <Card title={t('settings.frames')}>
+      <Card title={t('settings.frames')} collapsible>
         <label className="row-actions" style={{ cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -632,7 +633,7 @@ export function SettingsView(): ReactNode {
               <Field label={t('settings.frameRestoreLut')} hint={t('settings.frameRestoreLutHint')}>
                 <PathPicker
                   value={settings.frameRestoreLutPath ?? ''}
-                  buttonLabel={t('copy.pickSource')}
+                  buttonLabel={t('common.pickFile')}
                   onPick={() => {
                     void (async () => {
                       const picked = await window.securereel.volumes.pickPath(
@@ -688,14 +689,14 @@ export function SettingsView(): ReactNode {
         )}
       </Card>
 
-      <Card title={t('settings.data')} hintIcon={t('settings.privacy')}>
+      <Card title={t('settings.data')} hintIcon={t('settings.privacy')} collapsible>
         <div className="data-locations">
           {dataLocations.map((row) => (
             <div className="data-locations__row" key={row.category}>
               <div className="data-locations__id">
                 <strong>{t(`settings.data.${row.category}` as never)}</strong>
-                <code className="mono" title={row.used}>
-                  {row.used}
+                <code className="mono data-locations__path">
+                  <PathText path={row.used} />
                 </code>
               </div>
               <div className="data-locations__actions">
@@ -704,6 +705,20 @@ export function SettingsView(): ReactNode {
                 ) : row.configured !== null ? (
                   <span className="badge">{t('settings.dataCustom')}</span>
                 ) : null}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  title={t('common.copyPath')}
+                  aria-label={`${t('common.copyPath')} · ${t(`settings.data.${row.category}` as never)}`}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(row.used).then(
+                      () => pushToast('success', t('common.pathCopied')),
+                      () => pushToast('error', t('p0.clipboardFailed'))
+                    )
+                  }}
+                >
+                  {t('common.copyPath')}
+                </button>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -768,106 +783,104 @@ export function SettingsView(): ReactNode {
         </div>
       </Card>
 
-      <BlockGrid>
-        <Card title={t('settings.tools')}>
-          <Field label={t('settings.ffmpegDir')} hint={t('settings.ffmpegHint')}>
-            <PathPicker
-              value={settings.ffmpegDir ?? ''}
-              buttonLabel={t('copy.pickSource')}
-              onPick={() => {
-                void (async () => {
-                  const picked = await window.securereel.volumes.pickPath(
-                    'directory',
-                    t('settings.ffmpegDir')
-                  )
-                  if (picked.ok && picked.data !== null)
-                    void updateSettings({ ffmpegDir: picked.data })
-                })()
-              }}
-              onChange={(next) =>
-                void updateSettings({ ffmpegDir: next.trim() === '' ? null : next })
-              }
-            />
-          </Field>
-
-          <Field label={t('settings.arrirawHde')}>
-            <PathPicker
-              value={settings.arrirawHdePath ?? ''}
-              buttonLabel={t('copy.pickSource')}
-              onPick={() => {
-                void (async () => {
-                  const picked = await window.securereel.volumes.pickPath(
-                    'file',
-                    t('settings.arrirawHde')
-                  )
-                  if (picked.ok && picked.data !== null)
-                    void updateSettings({ arrirawHdePath: picked.data })
-                })()
-              }}
-              onChange={(next) =>
-                void updateSettings({ arrirawHdePath: next.trim() === '' ? null : next })
-              }
-            />
-          </Field>
-        </Card>
-
-        <Card title={t('update.about')}>
-          <Field label={t('update.current')}>
-            <span className="mono">v{appInfo?.version ?? '—'}</span>
-          </Field>
-
-          <Toggle
-            checked={settings.autoCheckUpdates}
-            label={t('update.autoCheck')}
-            onChange={(next) => void updateSettings({ autoCheckUpdates: next })}
+      <Card title={t('settings.tools')} collapsible>
+        <Field label={t('settings.ffmpegDir')} hint={t('settings.ffmpegHint')}>
+          <PathPicker
+            value={settings.ffmpegDir ?? ''}
+            buttonLabel={t('common.pickDir')}
+            onPick={() => {
+              void (async () => {
+                const picked = await window.securereel.volumes.pickPath(
+                  'directory',
+                  t('settings.ffmpegDir')
+                )
+                if (picked.ok && picked.data !== null)
+                  void updateSettings({ ffmpegDir: picked.data })
+              })()
+            }}
+            onChange={(next) =>
+              void updateSettings({ ffmpegDir: next.trim() === '' ? null : next })
+            }
           />
-          <div className="hint">{t('update.autoCheckHint')}</div>
+        </Field>
 
-          <div className="row-actions" style={{ marginTop: 10 }}>
+        <Field label={t('settings.arrirawHde')}>
+          <PathPicker
+            value={settings.arrirawHdePath ?? ''}
+            buttonLabel={t('common.pickFile')}
+            onPick={() => {
+              void (async () => {
+                const picked = await window.securereel.volumes.pickPath(
+                  'file',
+                  t('settings.arrirawHde')
+                )
+                if (picked.ok && picked.data !== null)
+                  void updateSettings({ arrirawHdePath: picked.data })
+              })()
+            }}
+            onChange={(next) =>
+              void updateSettings({ arrirawHdePath: next.trim() === '' ? null : next })
+            }
+          />
+        </Field>
+      </Card>
+
+      <Card
+        title={t('update.about')}
+        hint={`${t('update.current')} v${appInfo?.version ?? '—'}`}
+        collapsible
+      >
+        <Toggle
+          checked={settings.autoCheckUpdates}
+          label={t('update.autoCheck')}
+          onChange={(next) => void updateSettings({ autoCheckUpdates: next })}
+        />
+        <div className="hint">{t('update.autoCheckHint')}</div>
+
+        <div className="row-actions" style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={updateBusy}
+            onClick={() => {
+              void (async (): Promise<void> => {
+                setUpdateBusy(true)
+                try {
+                  const response = await window.securereel.updates.check(true)
+                  if (!response.ok) {
+                    pushToast('error', t('update.failed'))
+                    return
+                  }
+                  setUpdateResult(response.data)
+                } finally {
+                  setUpdateBusy(false)
+                }
+              })()
+            }}
+          >
+            {updateBusy ? t('update.checking') : t('update.check')}
+          </button>
+          {updateResult?.hasUpdate === true && (
             <button
               type="button"
-              className="btn btn-sm"
-              disabled={updateBusy}
-              onClick={() => {
-                void (async (): Promise<void> => {
-                  setUpdateBusy(true)
-                  try {
-                    const response = await window.securereel.updates.check(true)
-                    if (!response.ok) {
-                      pushToast('error', t('update.failed'))
-                      return
-                    }
-                    setUpdateResult(response.data)
-                  } finally {
-                    setUpdateBusy(false)
-                  }
-                })()
-              }}
+              className="btn btn-sm btn-ghost"
+              onClick={() => void window.securereel.updates.openRelease()}
             >
-              {updateBusy ? t('update.checking') : t('update.check')}
+              {t('update.open')}
             </button>
-            {updateResult?.hasUpdate === true && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => void window.securereel.updates.openRelease()}
-              >
-                {t('update.open')}
-              </button>
-            )}
-          </div>
-
-          {updateResult !== null && (
-            <div className="hint" style={{ marginTop: 8 }}>
-              {updateResult.error !== null
-                ? t('update.failed')
-                : updateResult.hasUpdate
-                  ? t('update.found', { version: updateResult.latestVersion ?? '' })
-                  : t('update.upToDate')}
-            </div>
           )}
-        </Card>
-      </BlockGrid>
+        </div>
+
+        {updateResult !== null && (
+          <div className="hint" style={{ marginTop: 8 }}>
+            {updateResult.error !== null
+              ? t('update.failed')
+              : updateResult.hasUpdate
+                ? t('update.found', { version: updateResult.latestVersion ?? '' })
+                : t('update.upToDate')}
+          </div>
+        )}
+      </Card>
       <MobileCompanionSettings />
     </div>
   )

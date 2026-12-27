@@ -16,7 +16,8 @@ import type { Language } from './types'
 /** 命名冲突错误信息的固定前缀（两种语言）。 */
 export const NAME_CONFLICT_PREFIXES: Record<Language, string> = {
   'zh-CN': '目标上已存在同名文件',
-  en: 'A file with the same name already exists on the target'
+  en: 'A file with the same name already exists on the target',
+  fr: 'Un fichier du même nom existe déjà sur la cible'
 }
 
 export type MsgKey =
@@ -132,7 +133,9 @@ export type MsgKey =
   | 'ipc.diagnosticsZipSpawn'
   | 'ipc.diagnosticsZipFailed'
 
-const MESSAGES: Record<MsgKey, Record<Language, string>> = {
+type MsgEntry = { 'zh-CN': string; en: string; fr?: string }
+
+const MESSAGES: Record<MsgKey, MsgEntry> = {
   /* ---------------- 任务生命周期 ---------------- */
   'engine.resumeReset': {
     'zh-CN': '有 {count} 个文件上次未处理完，已回到待处理状态并将自动断点续传。',
@@ -599,8 +602,48 @@ export function fillTemplate(text: string, params: Record<string, string | numbe
  * 取一条引擎消息。占位符写法：`{name}`，用 `params` 替换。
  * 键缺失或语言缺失直接抛错 —— 这是程序员的错误，不该被静默吞掉。
  */
+
+/* ---------------- Français (complété au fil de l'eau ; repli sur l'anglais) ---------------- */
+const FR_MAIN: Partial<Record<MsgKey, string>> = {
+  'engine.resumeReset': '{count} fichier(s) laissé(s) de côté au tour précédent revien(nent) en attente et reprendront automatiquement.',
+  'engine.allTargetsUnavailable': 'Toutes les cibles actives sont indisponibles ; la tâche ne peut pas démarrer.',
+  'engine.cancelled': 'Tâche annulée',
+  'engine.jobInterrupted': 'Tâche interrompue : {reason}',
+  'engine.jobDoneWithFailures': "Tâche terminée : {count} fichier(s) n'ont pas passé la vérification. Voir la liste des échecs et le rapport.",
+  'engine.jobDoneClean': 'Tâche terminée : tous les fichiers ont été copiés et vérifiés par relecture indépendante.',
+  'job.created': 'Tâche créée : {name}',
+  'job.createdWithParent': 'Tâche créée : {name} (projet parent : {parent})',
+  'job.createdNoParent': 'Tâche créée : {name} (sans projet parent)',
+  'job.notFound': 'Tâche introuvable.',
+  'job.alreadyRunning': 'Cette tâche est déjà en cours.',
+  'job.notRunning': "Cette tâche n'est pas en cours.",
+  'job.noFailedFiles': 'Aucun fichier en échec à réessayer.',
+  'job.scanIncomplete': "Le scan de la source est incomplet : aucune tâche créée (aucun fichier n'est ignoré en silence) : {reason}",
+  'job.sourceMissing': 'Le chemin source est introuvable.',
+  'job.sourceEmpty': 'Aucun fichier vérifiable trouvé sous cette source.',
+  'job.nestedPath': "La cible « {path} » et la source se contiennent l'une l'autre. Copier des médias dans eux-mêmes boucle à l'infini — refusé.",
+  'job.sameVolume': 'La source et la cible « {path} » sont sur le même système de fichiers : cela ne peut pas servir de sauvegarde.',
+  'job.cancelledCannotStart': 'Une tâche annulée ne peut pas être relancée.',
+  'job.reportWhileRunning': "Une tâche en cours doit d'abord se terminer avant de générer un rapport ; sinon il faudrait tout refaire.",
+  'job.reportGenFail': 'Échec de la génération du rapport : {reason}',
+  'job.reportPublished': 'Rapport généré.',
+  'job.ejected': 'Cibles éjectées.',
+  'job.ejectFail': "Impossible d'éjecter une cible : {reason}",
+  'shutdown.scheduled': 'Arrêt programmé dans 60 secondes — annulez si besoin.',
+  'shutdown.unsupported': "L'arrêt automatique n'est pas pris en charge sur ce système.",
+  'eject.done': 'Volume éjecté.',
+  'eject.unsupported': "L'éjection n'est pas prise en charge sur ce système.",
+  'eject.commandFailed': "Échec de l'éjection : {reason}",
+  'eject.exitCode': "Échec de l'éjection (code {code}).",
+  'ipc.invalidTargetPath': 'Chemin de cible invalide.',
+  'ipc.pathNotVolume': "Ce chemin n'est pas un volume monté."
+}
+for (const k of Object.keys(FR_MAIN) as MsgKey[]) {
+  MESSAGES[k].fr = FR_MAIN[k]
+}
+
 export function msg(lang: Language, key: MsgKey, params: Record<string, string | number> = {}): string {
   const entry = MESSAGES[key]
   if (entry === undefined) throw new Error(`未知消息键：${key}`)
-  return fillTemplate(entry[lang], params)
+  return fillTemplate(entry[lang] ?? entry.en, params)
 }

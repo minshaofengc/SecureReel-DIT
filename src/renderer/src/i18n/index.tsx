@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, type ReactNode } from 
 import type { Language } from '@shared/types'
 // 占位符替换与主进程共用一份实现，两边的写法不会再漂
 import { fillTemplate } from '@shared/messages'
-import { en, zhCN, type MessageKey } from './messages'
+import { en, fr, zhCN, type MessageKey } from './messages'
 
 /** 占位符参数。写法与主进程的 `@shared/messages` 一致：`{name}`。 */
 export type TranslateParams = Record<string, string | number>
@@ -21,7 +21,8 @@ interface I18nValue {
  * 否则英文界面下会冒出一整段中文。
  */
 export function translate(language: Language, key: MessageKey, params?: TranslateParams): string {
-  const table = language === 'en' ? en : zhCN
+  const table: Record<MessageKey, string> =
+    language === 'en' ? en : language === 'fr' ? fr : zhCN
   return fillTemplate(table[key] ?? zhCN[key] ?? key, params)
 }
 

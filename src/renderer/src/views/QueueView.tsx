@@ -12,12 +12,12 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import type { CopyJob, CopyJobFile, FileState, ProjectInfo, TargetProgress } from '@shared/types'
+import type { CopyJob, CopyJobFile, FileState, Language, ProjectInfo, TargetProgress } from '@shared/types'
 import { FILE_STATES, HASH_ALGORITHM_LABELS, MAX_COPY_NOTES_LENGTH, isJobLive } from '@shared/types'
 import { describeLenses } from '@shared/project'
 import { humanBytes, humanDuration, humanRate, percent } from '@shared/format'
 import { frameUrl } from '@shared/frames'
-import { FileStateBadge, JobStateBadge, Note, Progress } from '../components/ui'
+import { FileStateBadge, JobStateBadge, Note, PathText, Progress } from '../components/ui'
 import { SelectBox, type ComboOption } from '../components/ComboBox'
 import { useNav } from '../state/NavState'
 import { unwrap, useAppState } from '../state/AppState'
@@ -47,7 +47,7 @@ function dotTone(state: string): string {
  * 刻意不用 `toISOString()` 取时分秒 —— 那是 UTC，东八区会差 8 小时。
  * 用 `Intl.DateTimeFormat` 让它按本机时区输出，与用户手表上的时间一致。
  */
-function formatClockTime(iso: string, language: 'zh-CN' | 'en' = 'zh-CN'): string {
+function formatClockTime(iso: string, language: Language = 'zh-CN'): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
   return new Intl.DateTimeFormat(language, {
@@ -58,7 +58,7 @@ function formatClockTime(iso: string, language: 'zh-CN' | 'en' = 'zh-CN'): strin
 }
 
 /** 日志里的本地时刻（含秒），不使用 UTC 的 ISO 切片。 */
-function formatLogTime(iso: string, language: 'zh-CN' | 'en'): string {
+function formatLogTime(iso: string, language: Language): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso.slice(11, 19)
   return new Intl.DateTimeFormat(language, {
@@ -586,11 +586,13 @@ export function QueueView(): ReactNode {
           <div className="pane-h">
             {t('queue.title')}
             <span className="pane-h__n">{jobs.length}</span>
-            <button type="button" className="monitor__queue-toggle"
-              aria-expanded={queueExpanded}
-              onClick={() => setQueueExpanded((value) => !value)}>
-              {queueExpanded ? t('p1.hideQueue') : t('p1.showQueue')}
-            </button>
+            {jobs.length > 0 && (
+              <button type="button" className="monitor__queue-toggle"
+                aria-expanded={queueExpanded}
+                onClick={() => setQueueExpanded((value) => !value)}>
+                {queueExpanded ? t('p1.hideQueue') : t('p1.showQueue')}
+              </button>
+            )}
           </div>
           <div className="monitor__scroll">
             {recovered.length > 0 && (
@@ -625,15 +627,8 @@ export function QueueView(): ReactNode {
             )}
 
             {jobs.length === 0 ? (
-              <div className="monitor__empty">
+              <div className="monitor__list-empty">
                 <p className="faint">{t('queue.empty')}</p>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => navigate('copy')}
-                >
-                  {t('nav.copy')}
-                </button>
               </div>
             ) : (
               groups.map((group) => (
@@ -689,8 +684,8 @@ export function QueueView(): ReactNode {
           {selected === null ? (
             <div className="monitor__empty">
               <span className="ops__eyebrow">{t('p0.monitorEmptyEyebrow')}</span>
-              <h2>{t('p0.monitorEmptyTitle')}</h2>
-              <p>{t('p0.monitorEmptyHint')}</p>
+              <h2>{jobs.length === 0 ? t('queue.emptyTitle') : t('p0.monitorEmptyTitle')}</h2>
+              <p>{jobs.length === 0 ? t('queue.emptyHint') : t('p0.monitorEmptyHint')}</p>
               <button type="button" className="btn btn-primary" onClick={() => navigate('copy')}>{t('ops.newJob')}</button>
             </div>
           ) : (
@@ -1014,7 +1009,7 @@ export function QueueView(): ReactNode {
                         <div className="tgt" key={target.id}>
                           <div className="tgt__id">
                             <div className="tgt__name">{target.label}</div>
-                            <div className="tgt__path mono">{target.path}</div>
+                            <div className="tgt__path mono"><PathText path={target.path} /></div>
                           </div>
                           <div className="tgt__bar">
 {selected.mode === 'verify' ? (

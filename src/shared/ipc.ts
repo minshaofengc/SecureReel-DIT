@@ -56,6 +56,7 @@ export const IPC = {
   volumesList: 'volumes:list',
   volumesInspect: 'volumes:inspect',
   volumesScan: 'volumes:scan',
+  volumesKind: 'volumes:kind',
   volumesUsage: 'volumes:usage',
   volumesEject: 'volumes:eject',
   pathPick: 'path:pick',
@@ -300,6 +301,12 @@ export interface SecureReelApi {
     usage(paths: string[]): Promise<IpcResult<DriveUsage[]>>
     eject(path: string): Promise<IpcResult<boolean>>
     pickPath(kind: 'directory' | 'file', title?: string): Promise<IpcResult<string | null>>
+    /** 拖入路径后判断是文件夹、文件还是不存在（只有文件夹能当来源/目标）。 */
+    kind(path: string): Promise<IpcResult<'directory' | 'file' | 'missing'>>
+  }
+  files: {
+    /** Electron webUtils.getPathForFile：把拖进来的 File 还原成本机绝对路径。 */
+    pathForFile(file: File): string
   }
   jobs: {
     preflight(req: JobPreflightRequest): Promise<IpcResult<TargetPreflightResult>>

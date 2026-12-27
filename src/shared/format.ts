@@ -2,6 +2,8 @@
  * 跨进程共用的格式化工具（纯函数，无环境依赖）。
  */
 
+import type { Language } from './types'
+
 export function humanBytes(bytes: number | null | undefined, fractionDigits = 2): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return '—'
   if (bytes === 0) return '0 B'
@@ -24,7 +26,7 @@ export function humanRate(bytesPerSecond: number | null | undefined): string {
 
 export function humanDuration(
   seconds: number | null | undefined,
-  language: 'zh-CN' | 'en' = 'zh-CN'
+  language: Language = 'zh-CN'
 ): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0)
     return '—'
@@ -36,6 +38,11 @@ export function humanDuration(
     if (hours > 0) return `${hours}h ${minutes}m`
     if (minutes > 0) return `${minutes}m ${secs}s`
     return `${secs}s`
+  }
+  if (language === 'fr') {
+    if (hours > 0) return `${hours} h ${minutes} min`
+    if (minutes > 0) return `${minutes} min ${secs} s`
+    return `${secs} s`
   }
   if (hours > 0) return `${hours} 小时 ${minutes} 分`
   if (minutes > 0) return `${minutes} 分 ${secs} 秒`

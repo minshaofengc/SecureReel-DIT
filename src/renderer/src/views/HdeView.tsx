@@ -86,7 +86,6 @@ export function HdeView(): ReactNode {
         index={PAGE_INDEX.hde}
         kicker={t('nav.hde')}
         title={t('hde.title')}
-        subtitle={t('hde.subtitle')}
       />
 
       <Card

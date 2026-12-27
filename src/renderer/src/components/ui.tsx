@@ -5,7 +5,7 @@
  * 没有引入任何 UI 组件库 —— 一个 DIT 工具用不上几百 KB 的组件依赖，
  * 而且离线可用性要求下，依赖越少越稳。
  */
-import type { ChangeEvent, ReactNode } from 'react'
+import { Fragment, type ChangeEvent, type ReactNode } from 'react'
 import type { CopyJob, FileState, JobState } from '@shared/types'
 import { HASH_ALGORITHM_LABELS } from '@shared/types'
 import { useI18n } from '../i18n'
@@ -115,6 +115,8 @@ export function Card({
   hint,
   hintIcon,
   actions,
+  collapsible = false,
+  defaultOpen = false,
   children
 }: {
   title?: string
@@ -123,8 +125,37 @@ export function Card({
   /** 解释性说明，收进问号 */
   hintIcon?: string
   actions?: ReactNode
+  /**
+   * 可折叠卡片：标题栏变成展开/收起的开关，默认收起。
+   * 设置页用它把不常改的分区（本地数据、外部工具…）收成一行，
+   * 一屏只看得到真正常改的几项。折叠时内容仍在 DOM 里（<details> 语义），
+   * 键盘、读屏与页面内查找都能找到。
+   */
+  collapsible?: boolean
+  defaultOpen?: boolean
   children: ReactNode
 }): ReactNode {
+  if (collapsible) {
+    return (
+      <details className="card card--fold" open={defaultOpen}>
+        <summary className="card-head">
+          <div>
+            {title !== undefined && (
+              <h3>
+                {title}
+                {hintIcon !== undefined && <HintIcon text={hintIcon} label={title} />}
+              </h3>
+            )}
+            {hint !== undefined && <div className="hint">{hint}</div>}
+          </div>
+          <span className="card-fold__caret" aria-hidden="true">
+            ›
+          </span>
+        </summary>
+        {children}
+      </details>
+    )
+  }
   return (
     <section className="card">
       {(title !== undefined || actions !== undefined) && (
@@ -143,6 +174,58 @@ export function Card({
       )}
       {children}
     </section>
+  )
+}
+
+/**
+ * 行内富文本：只认 `**加粗**` 一种标记。
+ *
+ * 文案表里偶尔要强调一个词组（例如校验说明里的「独立重读一遍」）。
+ * 以前这段文字直接按纯文本渲染，两个星号原样漏在界面上。
+ * 这里只切一种标记，不引入 Markdown 解析器。
+ */
+export function RichText({ text }: { text: string }): ReactNode {
+  const parts = text.split('**')
+  if (parts.length < 3) return text
+  return parts.map((part, index) =>
+    index % 2 === 1 ? (
+      <strong key={index}>{part}</strong>
+    ) : (
+      <Fragment key={index}>{part}</Fragment>
+    )
+  )
+}
+
+/**
+ * 路径文本：长路径只省略**中段**，最后两段（目录 / 文件名）永远留着。
+ *
+ * 五条数据目录在窄卡片里从尾部省略时，前缀一模一样、五条看起来完全相同 ——
+ * 而区分它们的信息恰恰在末尾。这里把路径切成「可收缩的头」和「不收缩的尾」，
+ * 头用 text-overflow 省略，尾原样显示；完整路径放在 title 里悬停可看。
+ */
+function splitPathTail(path: string): { head: string; tail: string } {
+  const trimmed = path.replace(/[\\/]+$/, '')
+  const idx1 = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  if (idx1 <= 0) return { head: '', tail: trimmed }
+  const before1 = trimmed.slice(0, idx1)
+  const idx2 = Math.max(before1.lastIndexOf('/'), before1.lastIndexOf('\\'))
+  if (idx2 < 0) return { head: '', tail: trimmed }
+  return { head: trimmed.slice(0, idx2), tail: trimmed.slice(idx2) }
+}
+
+export function PathText({
+  path,
+  className
+}: {
+  path: string
+  className?: string
+}): ReactNode {
+  const { head, tail } = splitPathTail(path)
+  return (
+    <span className={`pathtext${className === undefined ? '' : ` ${className}`}`} title={path}>
+      {head !== '' && <span className="pathtext__head">{head}</span>}
+      <span className="pathtext__tail">{tail}</span>
+    </span>
   )
 }
 
